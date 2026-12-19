@@ -67,5 +67,6 @@ var Kosmos.lockscreenShadeTransitionController by Fixture {
         shadeLockscreenInteractorLazy = { shadeLockscreenInteractor },
         naturalScrollingSettingObserver = naturalScrollingSettingObserver,
         deviceEntryInteractor = deviceEntryInteractor,
+        forbiddenSwipeDownQSController = nTForbiddenSwipeDownQSController,
     )
 }

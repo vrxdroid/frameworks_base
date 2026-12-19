@@ -34,8 +34,10 @@ import com.android.systemui.edgelight.EdgeLightViewController;
 import com.android.systemui.keyguard.KeyguardSliceProvider;
 import com.android.systemui.minmode.MinModeProvider;
 import com.android.systemui.people.PeopleProvider;
+import com.android.systemui.pulse.PulseViewController;
 import com.android.systemui.settings.MultiUserUtilsModule;
 import com.android.systemui.startable.Dependencies;
+import com.android.systemui.statusbar.NTForbiddenSwipeDownQSController;
 import com.android.systemui.statusbar.NotificationInsetsModule;
 import com.android.systemui.statusbar.QsFrameTranslateModule;
 import com.android.systemui.statusbar.phone.ConfigurationForwarder;
@@ -250,4 +252,10 @@ public interface SysUIComponent {
 
     @SysUISingleton
     ChargingAnimationViewController chargingAnimationViewController();
+
+    @SysUISingleton
+    NTForbiddenSwipeDownQSController forbiddenSwipeDownQSController();
+
+    @SysUISingleton
+    PulseViewController pulseViewController();
 }

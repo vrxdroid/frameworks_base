@@ -32,7 +32,7 @@ import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 
-import lineageos.providers.LineageSettings;
+import android.provider.Settings;
 
 import javax.inject.Inject;
 
@@ -41,7 +41,7 @@ public class RrUsbTile extends QSTileImpl<State> {
 
     public static final String TILE_SPEC = "rrusb";
 
-    // LineageSettings.Global.TRUST_RESTRICT_USB values
+    // Settings.Global.TRUST_RESTRICT_USB values
     private static final int ALWAYS = 0;
     private static final int UNLOCKED = 1;
     private static final int BLOCKED = 2;
@@ -97,7 +97,7 @@ public class RrUsbTile extends QSTileImpl<State> {
         mListening = listening;
         if (listening) {
             mContext.getContentResolver().registerContentObserver(
-                    LineageSettings.Global.getUriFor(LineageSettings.Global.TRUST_RESTRICT_USB),
+                    Settings.Global.getUriFor(Settings.Global.TRUST_RESTRICT_USB),
                     false, mObserver);
             refreshState();
         } else {
@@ -119,14 +119,14 @@ public class RrUsbTile extends QSTileImpl<State> {
     }
 
     private void cycle() {
-        LineageSettings.Global.putInt(mContext.getContentResolver(),
-                LineageSettings.Global.TRUST_RESTRICT_USB, (getMode() + 1) % 3);
+        Settings.Global.putInt(mContext.getContentResolver(),
+                Settings.Global.TRUST_RESTRICT_USB, (getMode() + 1) % 3);
         refreshState();
     }
 
     private int getMode() {
-        return LineageSettings.Global.getInt(mContext.getContentResolver(),
-                LineageSettings.Global.TRUST_RESTRICT_USB, ALWAYS);
+        return Settings.Global.getInt(mContext.getContentResolver(),
+                Settings.Global.TRUST_RESTRICT_USB, ALWAYS);
     }
 
     @Override

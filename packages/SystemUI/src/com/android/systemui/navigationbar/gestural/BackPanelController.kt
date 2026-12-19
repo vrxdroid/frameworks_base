@@ -58,10 +58,10 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
-import lineageos.providers.LineageSettings
-import org.lineageos.internal.util.DeviceKeysConstants.Action
 
 private const val TAG = "BackPanelController"
+// Index of the VOLUME_PANEL long swipe action (was Lineage DeviceKeysConstants.Action)
+private const val LONG_SWIPE_ACTION_VOLUME_PANEL = 16
 private const val ENABLE_FAILSAFE = true
 private const val FAILSAFE_DELAY_MS = 350L
 
@@ -428,10 +428,10 @@ constructor(
             ),
         )
         mView.setLongSwipeAction(
-            LineageSettings.System.getIntForUser(
+            Settings.System.getIntForUser(
                 resolver,
-                LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION,
-                Action.VOLUME_PANEL.ordinal,
+                Settings.System.KEY_EDGE_LONG_SWIPE_ACTION,
+                LONG_SWIPE_ACTION_VOLUME_PANEL,
                 user,
             ),
             Settings.System.getIntForUser(resolver, BackArrowSettings.LONG_SWIPE_ICON, 1, user) != 0,

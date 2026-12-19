@@ -180,6 +180,7 @@ class LockscreenShadeTransitionControllerTest : SysuiTestCase() {
                 shadeLockscreenInteractorLazy = { shadeLockscreenInteractor },
                 naturalScrollingSettingObserver = naturalScrollingSettingObserver,
                 deviceEntryInteractor = kosmos.deviceEntryInteractor,
+                forbiddenSwipeDownQSController = mock(),
             )
 
         transitionController.addCallback(transitionControllerCallback)

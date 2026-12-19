@@ -108,6 +108,7 @@ import com.android.systemui.shade.domain.interactor.ShadeInteractorLegacyImpl;
 import com.android.systemui.statusbar.CommandQueue;
 import com.android.systemui.statusbar.KeyguardIndicationController;
 import com.android.systemui.statusbar.LockscreenShadeTransitionController;
+import com.android.systemui.statusbar.NTForbiddenSwipeDownQSController;
 import com.android.systemui.statusbar.NotificationRemoteInputManager;
 import com.android.systemui.statusbar.NotificationShadeDepthController;
 import com.android.systemui.statusbar.NotificationShadeWindowController;
@@ -470,7 +471,10 @@ public class NotificationPanelViewControllerBaseTest extends SysuiTestCase {
                 mFalsingManager,
                 mShadeInteractor,
                 mLockscreenShadeTransitionController,
-                mDumpManager);
+                mDumpManager,
+                mStatusBarStateController,
+                mActivityStarter,
+                mock(NTForbiddenSwipeDownQSController.class));
         when(mKeyguardStatusBarViewComponentFactory.build(any(), any()))
                 .thenReturn(mKeyguardStatusBarViewComponent);
         when(mKeyguardStatusBarViewComponent.getKeyguardStatusBarViewController())

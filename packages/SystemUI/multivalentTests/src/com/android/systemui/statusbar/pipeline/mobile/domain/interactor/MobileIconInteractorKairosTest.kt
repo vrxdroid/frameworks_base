@@ -97,6 +97,8 @@ class MobileIconInteractorKairosTest : SysuiTestCase() {
     private val Kosmos.isDefaultConnectionFailed by Fixture { MutableState(false) }
 
     private val Kosmos.isForceHidden by Fixture { MutableState(false) }
+    private val Kosmos.isMobileHdForceHidden by Fixture { MutableState(false) }
+    private val Kosmos.isVoWifiForceHidden by Fixture { MutableState(false) }
 
     private val Kosmos.underTest by ActivatedKairosFixture {
         MobileIconInteractorKairosImpl(
@@ -109,6 +111,8 @@ class MobileIconInteractorKairosTest : SysuiTestCase() {
             defaultMobileIconGroup,
             isDefaultConnectionFailed,
             isForceHidden,
+            isMobileHdForceHidden,
+            isVoWifiForceHidden,
             connectionRepository = connectionRepo,
             context = context,
             carrierIdOverrides = overrides,

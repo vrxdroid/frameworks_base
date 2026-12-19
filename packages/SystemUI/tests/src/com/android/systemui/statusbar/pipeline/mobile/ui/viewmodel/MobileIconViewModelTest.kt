@@ -39,6 +39,7 @@ import com.android.systemui.statusbar.pipeline.airplane.data.repository.Airplane
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.airplaneModeRepository
 import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.AirplaneModeInteractor
 import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.airplaneModeInteractor
+import com.android.systemui.statusbar.pipeline.ims.data.repository.FakeCommonImsRepository
 import com.android.systemui.statusbar.pipeline.mobile.NewSatelliteIcon
 import com.android.systemui.statusbar.pipeline.mobile.data.model.DataConnectionState
 import com.android.systemui.statusbar.pipeline.mobile.data.model.NetworkNameModel
@@ -133,6 +134,7 @@ class MobileIconViewModelTest : SysuiTestCase() {
                 connectivityRepository,
                 FakeUserSetupRepository(),
                 testScope.backgroundScope,
+                FakeCommonImsRepository(),
                 context,
                 flags,
             )
@@ -149,6 +151,8 @@ class MobileIconViewModelTest : SysuiTestCase() {
                 iconsInteractor.defaultMobileIconGroup,
                 iconsInteractor.isDefaultConnectionFailed,
                 iconsInteractor.isForceHidden,
+                iconsInteractor.isMobileHdForceHidden,
+                iconsInteractor.isVoWifiForceHidden,
                 repository,
                 context,
                 MobileIconCarrierIdOverridesFake(),

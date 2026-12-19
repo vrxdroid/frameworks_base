@@ -133,6 +133,17 @@ class StatusBarRootTest : SysuiTestCase() {
                 eventAnimationInteractor = kosmos.systemStatusEventAnimationInteractor,
                 statusBarRegionSamplingViewModelFactory =
                     kosmos.statusBarRegionSamplingViewModelFactory,
+                notificationListener = mock(),
+                keyguardStateController = mock(),
+                headsUpManager = mock(),
+                flashlightController = mock(),
+                hotspotController = mock(),
+                zenModeController = mock(),
+                batteryController = mock(),
+                nextAlarmController = mock(),
+                broadcastDispatcher = mock(),
+                caffeineController = mock(),
+                notifSuppressController = mock(),
                 onViewCreated = {},
                 modifier = Modifier.testTag(STATUS_BAR_ROOT_TAG),
             )

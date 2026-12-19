@@ -31,9 +31,8 @@ import com.android.systemui.Dependency;
 import com.android.systemui.plugins.DarkIconDispatcher;
 import com.android.systemui.plugins.DarkIconDispatcher.DarkReceiver;
 import com.android.systemui.res.R;
+import com.android.systemui.rr.statusbar.LineageStatusBarItem;
 import com.android.systemui.statusbar.pipeline.shared.ui.view.StatusBarIconColor;
-
-import org.lineageos.internal.statusbar.LineageStatusBarItem;
 
 import java.util.ArrayList;
 

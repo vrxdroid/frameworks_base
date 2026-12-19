@@ -62,6 +62,7 @@ import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.ChipVisibilityListener
 import com.android.systemui.qs.HeaderPrivacyIconsController
 import com.android.systemui.res.R
+import com.android.systemui.rr.statusbar.RrNetworkTraffic
 import com.android.systemui.shade.ShadeHeaderController.Companion.HEADER_TRANSITION_ID
 import com.android.systemui.shade.ShadeHeaderController.Companion.LARGE_SCREEN_HEADER_CONSTRAINT
 import com.android.systemui.shade.ShadeHeaderController.Companion.LARGE_SCREEN_HEADER_TRANSITION_ID
@@ -93,7 +94,6 @@ import java.io.PrintWriter
 import javax.inject.Inject
 import javax.inject.Named
 import kotlinx.coroutines.flow.MutableStateFlow
-import org.lineageos.internal.statusbar.NetworkTraffic
 
 /**
  * Controller for QS header.
@@ -359,8 +359,8 @@ constructor(
 
         iconManager = tintedIconManagerFactory.create(iconContainer, StatusBarLocation.QS)
         iconManager.setTint(fgColor, bgColor)
-        header.requireViewById<NetworkTraffic>(R.id.shade_header_traffic)
-            .setViewPosition(NetworkTraffic.POSITION_SHADE_HEADER)
+        header.requireViewById<RrNetworkTraffic>(R.id.shade_header_traffic)
+            .setViewPosition(RrNetworkTraffic.POSITION_SHADE_HEADER)
         StatusBarIconColor.init(header.context)
         updateIconColors()
 

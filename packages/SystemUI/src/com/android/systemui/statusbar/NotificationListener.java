@@ -37,6 +37,7 @@ import com.android.systemui.statusbar.notification.collection.PipelineDumpable;
 import com.android.systemui.statusbar.notification.collection.PipelineDumper;
 import com.android.systemui.statusbar.phone.CentralSurfaces;
 import com.android.systemui.statusbar.phone.NotificationListenerWithPlugins;
+import com.android.systemui.util.ScrimUtils;
 import com.android.systemui.util.time.SystemClock;
 
 import java.util.ArrayList;
@@ -100,6 +101,10 @@ public class NotificationListener extends NotificationListenerWithPlugins implem
         mNotificationHandlers.add(handler);
     }
 
+    public void removeNotificationHandler(NotificationHandler handler) {
+        mNotificationHandlers.remove(handler);
+    }
+
     @Override
     public void onListenerConnected() {
         if (DEBUG) Log.d(TAG, "onListenerConnected");
@@ -152,6 +157,7 @@ public class NotificationListener extends NotificationListenerWithPlugins implem
                 for (NotificationHandler handler : mNotificationHandlers) {
                     handler.onNotificationPosted(sbn, rankingMap);
                 }
+                ScrimUtils.get().onNotificationPosted(sbn);
             });
         } else if (isKeyInRankingMap(key, rankingMap)) {
             Log.wtf(TAG, "Plugin prevented post but left ranking " + key);

@@ -12,7 +12,6 @@ import android.os.UserHandle
 import android.provider.Settings
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
-import lineageos.providers.LineageSettings
 
 /** The neon ring battery's options, from Settings.System, shared by every battery view. */
 object NeonRingPrefs {
@@ -66,8 +65,8 @@ object NeonRingPrefs {
     fun tileRing(context: Context): Boolean {
         val resolver = context.contentResolver
         return Settings.System.getIntForUser(resolver, KEY_TILE, 1, UserHandle.USER_CURRENT) == 1 &&
-            LineageSettings.System.getIntForUser(resolver,
-                LineageSettings.System.STATUS_BAR_BATTERY_STYLE, 0, UserHandle.USER_CURRENT) ==
+            Settings.System.getIntForUser(resolver,
+                Settings.System.STATUS_BAR_BATTERY_STYLE, 0, UserHandle.USER_CURRENT) ==
                 STYLE_NEON_RING
     }
 }

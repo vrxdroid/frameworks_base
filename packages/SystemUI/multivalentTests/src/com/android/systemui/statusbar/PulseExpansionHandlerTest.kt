@@ -22,6 +22,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
 import com.android.systemui.dump.DumpManager
+import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.plugins.statusbar.StatusBarStateController
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
@@ -77,6 +78,9 @@ class PulseExpansionHandlerTest : SysuiTestCase() {
                 shadeInteractor,
                 lockscreenShadeTransitionController,
                 dumpManager,
+                mock<SysuiStatusBarStateController>(),
+                mock<ActivityStarter>(),
+                mock<NTForbiddenSwipeDownQSController>(),
             )
     }
 

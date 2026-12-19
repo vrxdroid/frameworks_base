@@ -23,6 +23,7 @@ import android.util.Log
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.log.table.TableLogBuffer
+import com.android.systemui.statusbar.pipeline.ims.data.model.ImsStateModel
 import com.android.systemui.statusbar.pipeline.mobile.data.model.DataConnectionState
 import com.android.systemui.statusbar.pipeline.mobile.data.model.NetworkNameModel
 import com.android.systemui.statusbar.pipeline.mobile.data.model.ResolvedNetworkType
@@ -188,6 +189,8 @@ class CarrierMergedConnectionRepository(
      * airplane mode. See b/291993542.
      */
     override val isAllowedDuringAirplaneMode = MutableStateFlow(true).asStateFlow()
+
+    override val imsState = MutableStateFlow(ImsStateModel()).asStateFlow()
 
     /**
      * It's not currently considered possible that a carrier merged network can have these

@@ -64,6 +64,14 @@ class FakeMobileIconInteractor(override val tableLogBuffer: TableLogBuffer) : Mo
 
     override val isForceHidden = MutableStateFlow(false)
 
+    override val isMobileHd = MutableStateFlow(false)
+
+    override val isMobileHdForceHidden = MutableStateFlow(false)
+
+    override val isVoWifi = MutableStateFlow(false)
+
+    override val isVoWifiForceHidden = MutableStateFlow(false)
+
     override val isAllowedDuringAirplaneMode = MutableStateFlow(false)
 
     override val signalLevelIcon: MutableStateFlow<SignalIconModel> =

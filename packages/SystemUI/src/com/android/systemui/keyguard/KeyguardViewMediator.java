@@ -173,6 +173,7 @@ import com.android.systemui.shade.ShadeExpansionStateManager;
 import com.android.systemui.shade.domain.interactor.ShadeLockscreenInteractor;
 import com.android.systemui.shared.system.QuickStepContract;
 import com.android.systemui.statusbar.CommandQueue;
+import com.android.systemui.statusbar.NTForbiddenSwipeDownQSController;
 import com.android.systemui.statusbar.NotificationShadeDepthController;
 import com.android.systemui.statusbar.NotificationShadeWindowController;
 import com.android.systemui.statusbar.SysuiStatusBarStateController;
@@ -4046,6 +4047,11 @@ public class KeyguardViewMediator implements CoreStartable,
             if (mPowerGestureIntercepted && mOccluded && isSecure()
                     && mUpdateMonitor.isFaceEnabledAndEnrolled()) {
                 flags |= StatusBarManager.DISABLE_RECENT;
+            }
+
+            if (NTForbiddenSwipeDownQSController.get(mContext).getForbiddenSwipeDownQS()
+                    && mOccluded) {
+                flags |= StatusBarManager.DISABLE_EXPAND;
             }
 
             if (DEBUG) {

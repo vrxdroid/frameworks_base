@@ -51,6 +51,7 @@ import com.android.systemui.rr.island.render.IslandLens
 import com.android.systemui.rr.island.render.IslandRenderer
 import com.android.systemui.rr.island.render.IslandScene
 import com.android.systemui.rr.statusbar.DualRowLayout
+import com.android.systemui.rr.statusbar.RrNetworkTraffic
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.StatusIconDisplayable
 import com.android.systemui.statusbar.phone.NotificationIconContainer
@@ -64,7 +65,6 @@ import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
-import org.lineageos.internal.statusbar.NetworkTraffic
 
 /**
  * RR Island in the status bar: one drawn view over the whole bar for the pill around the camera
@@ -783,7 +783,7 @@ class IslandView @JvmOverloads constructor(
             }
             is StatusIconContainer -> pads + statusIconsWidth(v)
             // It draws its readout itself rather than as text.
-            is NetworkTraffic -> pads + v.contentWidth
+            is RrNetworkTraffic -> pads + v.contentWidth
             is Clock -> if (v.isBigDay) v.measuredWidth.toFloat()
                 else max(textWidth(v), v.minimumWidth.toFloat())
             is TextView -> max(textWidth(v), v.minimumWidth.toFloat())

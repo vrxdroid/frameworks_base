@@ -45,13 +45,14 @@ import com.android.systemui.qs.QSHost;
 import com.android.systemui.qs.QsEventLogger;
 import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
+import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.util.settings.GlobalSettings;
 import com.android.systemui.util.settings.SettingObserver;
 
 import javax.inject.Inject;
 
 /** Quick settings tile: DNS Tile **/
-public class DnsTile extends QSTileImpl<BooleanState> {
+public class DnsTile extends SecureQSTile<BooleanState> {
 
     public static final String TILE_SPEC = "dns";
 
@@ -72,10 +73,11 @@ public class DnsTile extends QSTileImpl<BooleanState> {
             StatusBarStateController statusBarStateController,
             ActivityStarter activityStarter,
             QSLogger qsLogger,
-            GlobalSettings globalSettings
+            GlobalSettings globalSettings,
+            KeyguardStateController keyguardStateController
     ) {
         super(host, uiEventLogger, backgroundLooper, mainHandler, falsingManager, metricsLogger,
-                statusBarStateController, activityStarter, qsLogger);
+                statusBarStateController, activityStarter, qsLogger, keyguardStateController);
         mSetting = new SettingObserver(globalSettings, mHandler, Settings.Global.PRIVATE_DNS_MODE) {
             @Override
             protected void handleValueChanged(int value, boolean observedChange) {
@@ -111,7 +113,11 @@ public class DnsTile extends QSTileImpl<BooleanState> {
     }
 
     @Override
-    protected void handleClick(@Nullable Expandable expandable) {
+    protected void handleClick(@Nullable Expandable expandable, boolean keyguardShowing) {
+        if (checkKeyguard(expandable, keyguardShowing)) {
+            return;
+        }
+
         // Off, automatic, then the provider picked in Settings when there is one.
         final int mode = ConnectivitySettingsManager.getPrivateDnsMode(mContext);
         final int next;

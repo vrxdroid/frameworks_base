@@ -48,6 +48,7 @@ import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider
 import com.android.systemui.statusbar.policy.BatteryController
 import com.android.systemui.statusbar.policy.Clock
 import com.android.systemui.statusbar.policy.ConfigurationController
+import com.android.systemui.statusbar.policy.Offset
 import com.android.systemui.statusbar.window.StatusBarWindowControllerStore
 import com.android.systemui.statusbar.window.StatusBarWindowStateController
 import com.android.systemui.tuner.TunerService
@@ -487,6 +488,24 @@ private constructor(
             "system:" + Settings.System.STATUSBAR_EXTRA_PADDING_TOP
         private const val STATUSBAR_EXTRA_PADDING_END =
             "system:" + Settings.System.STATUSBAR_EXTRA_PADDING_END
+    }
+
+    inner class PhoneStatusBarBurnInProtectionHandler {
+        private val mStatusBarStartSideContent: View? =
+            mView.findViewById(R.id.status_bar_start_side_content)
+
+        private val mStatusBarEndSideContent: View? =
+            mView.findViewById(R.id.status_bar_end_side_content)
+
+        fun offsetStatusBar(startContentOffset: Offset, endContentOffset: Offset) {
+            mStatusBarStartSideContent?.translationX = startContentOffset.x.toFloat()
+            mStatusBarStartSideContent?.translationY = startContentOffset.y.toFloat()
+
+            mStatusBarEndSideContent?.translationX = endContentOffset.x.toFloat()
+            mStatusBarEndSideContent?.translationY = endContentOffset.y.toFloat()
+
+            mView.invalidate()
+        }
     }
 
     class Factory

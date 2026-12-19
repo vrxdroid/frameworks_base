@@ -23,6 +23,7 @@ import android.content.res.Resources
 import android.os.Trace
 import android.service.quicksettings.Tile.STATE_ACTIVE
 import android.service.quicksettings.Tile.STATE_INACTIVE
+import android.util.TypedValue
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
@@ -61,6 +62,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalView
@@ -129,10 +131,13 @@ import com.android.systemui.qs.panels.ui.viewmodel.toIconProvider
 import com.android.systemui.qs.panels.ui.viewmodel.toUiState
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.tileimpl.QSTileImpl
+import com.android.systemui.qs.tiles.impl.ringer.QSTileRingerSlider
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
 import com.android.systemui.rr.qsmotion.QsMotionTouch
+import com.android.systemui.shade.ui.boost
+import com.android.systemui.shade.ui.isVibrantShadeEnabled
 import kotlinx.coroutines.CoroutineScope
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
@@ -235,8 +240,9 @@ fun ContentScope.Tile(
                         tweaks.iconBacking == null &&
                         tweaks.onFill == QsOnFill.ICON
                 }
+        val useVibrantColors = isVibrantShadeEnabled()
         val colors =
-            TileDefaults.getColorForState(paintState, iconOnly, paint, tone)
+            TileDefaults.getColorForState(paintState, iconOnly, paint, tone, useVibrantColors)
                 .let { if (body != null) it.withLevelTrack(paint) else it }
                 .withFills(tweaks, paintState.visualState, tone, ownColor != null, chipFills)
                 .withBacking(tweaks.iconBacking, active, tone)
@@ -247,6 +253,11 @@ fun ContentScope.Tile(
             rememberViewModel(traceName = "TileHapticsViewModel") {
                 tileHapticsViewModelFactory.create(tile)
             }
+
+        if (tile.spec.spec == "sound" && !iconOnly) {
+            QSTileRingerSlider()
+            return@trace
+        }
 
         // TODO(b/361789146): Draw the shapes instead of clipping
         val tileShape by TileDefaults.animateTileShapeAsState(paintState, look)
@@ -874,30 +885,54 @@ object TileMotionTestKeys {
     val Squishness = MotionTestValueKey<Float>("tile_squishiness")
 }
 
+
+/** The theme's accent, readable from read-only composables. */
+@Composable
+@ReadOnlyComposable
+private fun accentColor(): Color {
+    val value = TypedValue()
+    LocalContext.current.theme.resolveAttribute(android.R.attr.colorAccent, value, true)
+    return Color(value.data)
+}
+
 private object TileDefaults {
     /** An active tile uses the active color as background */
     @Composable
     @ReadOnlyComposable
-    fun activeTileColors(): TileColors =
-        TileColors(
-            background = MaterialTheme.colorScheme.primary,
-            iconBackground = MaterialTheme.colorScheme.primary,
+    fun activeTileColors(vibrant: Boolean = false): TileColors {
+        val activeColor =
+            if (vibrant) {
+                accentColor().boost()
+            } else {
+                MaterialTheme.colorScheme.primary
+            }
+        return TileColors(
+            background = activeColor,
+            iconBackground = activeColor,
             label = MaterialTheme.colorScheme.onPrimary,
             secondaryLabel = MaterialTheme.colorScheme.onPrimary,
             icon = MaterialTheme.colorScheme.onPrimary,
         )
+    }
 
     /** An active tile with dual target only show the active color on the icon */
     @Composable
     @ReadOnlyComposable
-    fun activeDualTargetTileColors(): TileColors =
-        TileColors(
+    fun activeDualTargetTileColors(vibrant: Boolean = false): TileColors {
+        val iconBackgroundColor =
+            if (vibrant) {
+                accentColor().boost()
+            } else {
+                MaterialTheme.colorScheme.primary
+            }
+        return TileColors(
             background = LocalAndroidColorScheme.current.surfaceEffect1,
-            iconBackground = MaterialTheme.colorScheme.primary,
+            iconBackground = iconBackgroundColor,
             label = MaterialTheme.colorScheme.onSurface,
             secondaryLabel = MaterialTheme.colorScheme.onSurface,
             icon = MaterialTheme.colorScheme.onPrimary,
         )
+    }
 
     @Composable
     @ReadOnlyComposable
@@ -942,6 +977,7 @@ private object TileDefaults {
         iconOnly: Boolean,
         style: QsStyle = QsStyle.STOCK,
         tone: Color? = null,
+        vibrant: Boolean = false,
     ): TileColors {
         styledTileColors(style, uiState.visualState, iconOnly, tone)?.let {
             return it
@@ -949,9 +985,9 @@ private object TileDefaults {
         return when (uiState.visualState) {
             STATE_ACTIVE -> {
                 if (uiState.handlesToggleClick && !iconOnly) {
-                    activeDualTargetTileColors()
+                    activeDualTargetTileColors(vibrant)
                 } else {
-                    activeTileColors()
+                    activeTileColors(vibrant)
                 }
             }
 

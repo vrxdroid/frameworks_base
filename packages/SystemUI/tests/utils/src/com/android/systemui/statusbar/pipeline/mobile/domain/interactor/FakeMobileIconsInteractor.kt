@@ -91,6 +91,10 @@ class FakeMobileIconsInteractor(
 
     override val isForceHidden = MutableStateFlow(false)
 
+    override val isMobileHdForceHidden = MutableStateFlow(false)
+
+    override val isVoWifiForceHidden = MutableStateFlow(false)
+
     override val isDeviceInEmergencyCallsOnlyMode = MutableStateFlow(false)
 
     override fun getMobileConnectionInteractorForSubId(subId: Int): FakeMobileIconInteractor {

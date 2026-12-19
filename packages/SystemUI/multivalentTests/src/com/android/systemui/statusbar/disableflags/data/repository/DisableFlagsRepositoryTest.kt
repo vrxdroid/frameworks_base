@@ -24,6 +24,8 @@ import android.app.StatusBarManager.DISABLE_NOTIFICATION_ALERTS
 import android.app.StatusBarManager.DISABLE_NOTIFICATION_ICONS
 import android.app.StatusBarManager.DISABLE_SYSTEM_INFO
 import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.SysuiTestCase
@@ -38,6 +40,7 @@ import com.android.systemui.statusbar.disableflags.shared.model.DisableFlagsMode
 import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.statusbar.policy.RemoteInputQuickSettingsDisabler
 import com.android.systemui.statusbar.policy.ResourcesSplitShadeStateController
+import com.android.systemui.statusbar.policy.SecureLockscreenQSDisabler
 import com.android.systemui.testKosmos
 import com.android.systemui.util.mockito.any
 import com.android.systemui.util.mockito.argumentCaptor
@@ -72,6 +75,14 @@ class DisableFlagsRepositoryTest : SysuiTestCase() {
             configurationController,
             testScope.backgroundScope,
         )
+    private val secureLockscreenQSDisabler =
+        SecureLockscreenQSDisabler(
+            context,
+            commandQueue,
+            mock(),
+            mock(),
+            Handler(Looper.getMainLooper()),
+        )
     private val logBuffer =
         LogBufferFactoryImpl(kosmos.realDumpManager, mock()).create("buffer", 10)
     private val disableFlagsLogger = DisableFlagsLogger()
@@ -84,6 +95,7 @@ class DisableFlagsRepositoryTest : SysuiTestCase() {
                 DISPLAY_ID,
                 testScope.backgroundScope,
                 remoteInputQuickSettingsDisabler,
+                secureLockscreenQSDisabler,
                 logBuffer,
                 disableFlagsLogger,
             )

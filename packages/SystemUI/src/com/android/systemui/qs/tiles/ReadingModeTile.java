@@ -39,10 +39,7 @@ import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 
-import org.lineageos.internal.util.PackageManagerUtils;
-
-import lineageos.hardware.LineageHardwareManager;
-import lineageos.providers.LineageSettings;
+import com.android.internal.custom.hardware.LineageHardwareManager;
 
 import javax.inject.Inject;
 

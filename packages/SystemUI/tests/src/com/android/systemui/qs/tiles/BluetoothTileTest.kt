@@ -36,6 +36,7 @@ import com.android.systemui.qs.logging.QSLogger
 import com.android.systemui.qs.tileimpl.QSTileImpl.DrawableIconWithRes
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.policy.BluetoothController
+import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.util.mockito.eq
 import com.google.common.truth.Truth.assertThat
 import dagger.Lazy
@@ -63,6 +64,7 @@ class BluetoothTileTest : SysuiTestCase() {
     @get:Rule val checkFlagsRule = DeviceFlagsValueProvider.createCheckFlagsRule()
 
     @Mock private lateinit var qsLogger: QSLogger
+    @Mock private lateinit var keyguardStateController: KeyguardStateController
     @Mock private lateinit var qsHost: QSHost
     @Mock private lateinit var metricsLogger: MetricsLogger
     private val falsingManager = FalsingManagerFake()
@@ -97,6 +99,7 @@ class BluetoothTileTest : SysuiTestCase() {
                 qsLogger,
                 bluetoothController,
                 featureFlags,
+                keyguardStateController,
             ) {
                 bluetoothDetailsContentViewModel
             }
@@ -363,6 +366,7 @@ class BluetoothTileTest : SysuiTestCase() {
         qsLogger: QSLogger,
         bluetoothController: BluetoothController,
         featureFlags: FeatureFlagsClassic,
+        keyguardStateController: KeyguardStateController,
         lazyBluetoothDetailsContentViewModel: Lazy<BluetoothDetailsContentViewModel>,
     ) :
         BluetoothTile(
@@ -378,6 +382,7 @@ class BluetoothTileTest : SysuiTestCase() {
             bluetoothController,
             featureFlags,
             lazyBluetoothDetailsContentViewModel,
+            keyguardStateController,
         ) {
         var restrictionChecked: String? = null
 

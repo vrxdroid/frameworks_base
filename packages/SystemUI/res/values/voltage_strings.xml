@@ -1,0 +1,207 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2023 VoltageOS
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+
+    <!-- Name of the nfc status bar icon. -->
+    <string name="status_bar_nfc">NFC</string>
+    <string name="status_bar_data_saver">Data saver</string>
+
+    <!-- Accessibility label for nfc icon (not shown on screen) [CHAR LIMIT=NONE] -->
+    <string name="accessibility_status_bar_nfc">Nfc</string>
+
+    <!-- Flashlight Strength -->
+    <string name="flashlight_strength_title">Flashlight Strength</string>
+    <string name="flashlight_strength_turn_off">Turn off</string>
+    <string name="flashlight_strength_turn_on">Turn on</string>
+
+
+    <!-- Name of the roaming status bar icon. -->
+    <string name="status_bar_roaming">Roaming indicator</string>
+
+    <!-- Refresh rate QS tile -->
+    <string name="refresh_rate_tile_label">Refresh rate</string>
+    <string name="refresh_rate_unknown">Unknown</string>
+
+
+
+
+
+    <!-- Button to restart SystemUI, within the Restart Options dialog -->
+    <string name="global_action_restart_systemui">SystemUI</string>
+
+    <!-- Status bar network traffic monitor strings -->
+    <string name="kilobitspersecond_short">kb/s</string>
+    <string name="megabitspersecond_short">Mb/s</string>
+    <string name="gigabitspersecond_short">Gb/s</string>
+    <string name="kilobytespersecond_short">kB/s</string>
+    <string name="megabytespersecond_short">MB/s</string>
+    <string name="gigabytespersecond_short">GB/s</string>
+
+    <!-- Name of the HD calling status bar icon. -->
+    <string name="status_bar_hd_calling">HD calling (VoLTE/VoNR)</string>
+    <!-- Name of the VoWiFi status bar icon. -->
+    <string name="status_bar_vowifi">Wi-Fi calling (VoWiFi)</string>
+
+    <!-- Data disabled icon -->
+    <string name="data_disabled_icon_title">Data disabled icon</string>
+
+    <!-- 4G icon -->
+    <string name="show_fourg_icon_title">4G icon</string>
+
+
+
+
+
+
+
+    <!-- Sound QS Tile -->
+    <string name="quick_settings_sound_label">Sound</string>
+    <string name="quick_settings_sound_ring">Ring</string>
+    <string name="quick_settings_sound_vibrate">Vibrate</string>
+    <string name="quick_settings_sound_mute">Mute</string>
+
+
+
+
+    <!-- CPUInfo tile -->
+    <string name="quick_settings_cpuinfo_label">CPU Info</string>
+
+    <!-- FPS Info tile -->
+    <string name="quick_settings_fpsinfo_label">FPS Info</string>
+
+    <!-- FPS view text placeholder -->
+    <string name="fps_text_placeholder">FPS: <xliff:g id="fps" example="90">%1$d</xliff:g></string>
+
+
+    <!-- VPN tethering QS tile -->
+    <string name="vpn_tethering_label">VPN tethering</string>
+    <string name="vpn_tethering_changed_off">VPN tethering turned off.</string>
+    <string name="vpn_tethering_changed_on">VPN tethering turned on.</string>
+
+    <!-- Compass QS Tile -->
+    <string name="quick_settings_compass_label">Compass</string>
+    <string name="quick_settings_compass_value"><xliff:g id="degrees">%1$.0f</xliff:g>\u00b0 <xliff:g id="direction">%2$s</xliff:g></string>
+    <string name="quick_settings_compass_init">Initializing\u2026</string>
+    <string name="quick_settings_compass_N">N</string>
+    <string name="quick_settings_compass_NE">NE</string>
+    <string name="quick_settings_compass_E">E</string>
+    <string name="quick_settings_compass_SE">SE</string>
+    <string name="quick_settings_compass_S">S</string>
+    <string name="quick_settings_compass_SW">SW</string>
+    <string name="quick_settings_compass_W">W</string>
+    <string name="quick_settings_compass_NW">NW</string>
+
+    <!-- Volume panel QS tile -->
+    <string name="quick_settings_volume_panel_label">Volume panel</string>
+
+    <!-- Screenshot Tile -->
+    <string name="screenshot_long_press">Long press - selected region</string>
+
+
+    <!-- Sleep Mode -->
+    <string name="quick_settings_sleep_mode_label">Sleep Mode</string>
+
+    <!-- DataSwitch Tile -->
+    <string name="qs_data_switch_label">Switch data card</string>
+
+    <!-- Volume QS Tile -->
+    <string name="quick_settings_volume_label">Volume</string>
+    <string name="qs_volume_dialog_title">Volume Control</string>
+    <string name="qs_volume_dialog_mute">Mute</string>
+
+    <!-- Caffeine QS Tile -->
+    <string name="qs_caffeine_dialog_title">Caffeine Timer</string>
+    <string name="qs_caffeine_infinite">Infinite</string>
+
+    <!-- Notification Suppress QS Tile -->
+    <string name="quick_settings_notif_suppress_label">Silent notifs</string>
+    <string name="quick_settings_notif_suppress_on">Suppressing notifications</string>
+    <string name="quick_settings_notif_suppress_off">Normal notifications</string>
+    <string name="qs_notif_suppress_dialog_title">Suppress Timer</string>
+
+    <!-- Animation Scale QS Tile -->
+    <string name="quick_settings_animation_scale_label">Animation speed</string>
+    <string name="quick_settings_animation_scale_off">Animations off</string>
+    <string name="qs_animation_scale_dialog_title">Animation Speed</string>
+
+    <!-- Nirvana QS tile -->
+    <string name="quick_settings_nirvana_label">Nirvana Mode</string>
+
+
+    <!-- App kill -->
+    <string name="task_helper_app_killed">%1$s force stopped</string>
+    <string name="empty_app_killed">App</string>
+
+    <!-- App picker -->
+    <string name="app_picker_dialog_title">Select an app</string>
+    <string name="active_edge_app_select_title">Select app</string>
+    <string name="active_edge_activity_select_title">Select activity</string>
+
+
+    <!-- Smart Pixels QS Tile -->
+    <string name="quick_settings_smart_pixels">Smart Pixels</string>
+    <string name="quick_settings_smart_pixels_on_power_save">Auto-enabled Smart Pixels</string>
+
+    <!-- Data usage info in QS footer -->
+    <string name="usage_data">used today</string>
+    <string name="usage_data_weekly">used this week</string>
+    <string name="usage_data_default_suffix">Data</string>
+    <string name="usage_wifi_default_suffix">Wi-Fi</string>
+
+
+    <!-- QuickSettings: InternetDialog: Summary for how many devices are connected to the hotspot [CHAR LIMIT=NONE] -->
+    <plurals name="quick_settings_internet_hotspot_summary_num_devices">
+        <item quantity="one">%d device connected</item>
+        <item quantity="other">%d devices connected</item>
+    </plurals>
+
+    <!-- 5G toggle in Internet Dialog -->
+    <string name="enable_fiveg">Enable 5G</string>
+
+    <!-- Battery stats notification -->
+    <string name="battery_info_channel_name">Battery stats</string>
+    <string name="battery_info_notif_title">Battery</string>
+    <string name="battery_info_notif_now"><xliff:g id="current" example="775 mA">%1$s</xliff:g> · <xliff:g id="power" example="2.8 W">%2$s</xliff:g> · <xliff:g id="temp" example="36.5°C">%3$s</xliff:g></string>
+    <string name="battery_info_notif_rates">Active <xliff:g id="active_rate" example="11.2%/h">%1$s</xliff:g>  ·  Idle <xliff:g id="idle_rate" example="4.1%/h">%2$s</xliff:g></string>
+    <string name="battery_info_notif_screen_on">Screen on <xliff:g id="duration" example="6h 10m 46s">%1$s</xliff:g>  ·  <xliff:g id="pct" example="69%">%2$s</xliff:g> (<xliff:g id="mah" example="3772 mAh">%3$s</xliff:g>)</string>
+    <string name="battery_info_notif_screen_off">Screen off <xliff:g id="duration" example="5h 5m 14s">%1$s</xliff:g>  ·  <xliff:g id="pct" example="20%">%2$s</xliff:g> (<xliff:g id="mah" example="1133 mAh">%3$s</xliff:g>)</string>
+    <string name="battery_info_notif_deep_sleep">Deep sleep <xliff:g id="duration" example="4h 0m 43s">%1$s</xliff:g>  ·  <xliff:g id="pct" example="78%">%2$s</xliff:g></string>
+    <string name="battery_info_notif_awake">Awake <xliff:g id="duration" example="1h 4m 31s">%1$s</xliff:g>  ·  <xliff:g id="pct" example="21%">%2$s</xliff:g></string>
+    <string name="battery_info_status_charging">Charging</string>
+    <string name="battery_info_status_discharging">Discharging</string>
+    <string name="battery_info_status_full">Full</string>
+    <string name="battery_info_notif_charge_total">Charged <xliff:g id="duration" example="1h 12m 4s">%1$s</xliff:g>  ·  <xliff:g id="pct" example="46%">%2$s</xliff:g> (<xliff:g id="mah" example="2300 mAh">%3$s</xliff:g>)  ·  <xliff:g id="rate" example="38.3%/h">%4$s</xliff:g></string>
+    <string name="battery_info_notif_charge_screen_on">Screen on <xliff:g id="duration" example="20m 6s">%1$s</xliff:g>  ·  <xliff:g id="pct" example="9%">%2$s</xliff:g> (<xliff:g id="mah" example="450 mAh">%3$s</xliff:g>)</string>
+    <string name="battery_info_notif_charge_screen_off">Screen off <xliff:g id="duration" example="51m 58s">%1$s</xliff:g>  ·  <xliff:g id="pct" example="37%">%2$s</xliff:g> (<xliff:g id="mah" example="1850 mAh">%3$s</xliff:g>)</string>
+
+    <!-- Bluetooth battery icon -->
+    <string name="bluetooth_battery_icon_title">Bluetooth battery</string>
+
+
+    <string name="tristate_flashlight">Torch</string>
+
+    <!-- Privacy Indicator -->
+    <string name="mic_camera_privacy_indicator_title">Mic and camera privacy indicator</string>
+    <string name="location_privacy_indicator_title">Location privacy indicator</string>
+    <string name="projection_privacy_indicator_title">Media projection privacy indicator</string>
+
+    <!-- Per-app volume -->
+    <string name="app_volume">App volume</string>
+    <string name="app_volume_no_active_apps">No active audio playback</string>
+
+    <string name="pie_menu_title">Pie menu</string>
+    <string name="pie_menu_hint">Slide to an icon and release to launch</string>
+    <string name="pie_menu_empty">No apps configured</string>
+
+    <!-- Custom volume panel -->
+    <string name="volume_dialog_thin_bar">Volume. Tap to show the volume controls.</string>
+
+    <!-- Tracker Shield tile -->
+    <string name="quick_settings_tracker_shield_label">Tracker Shield</string>
+    <string name="quick_settings_tracker_shield_blocking">Blocking trackers</string>
+    <string name="quick_settings_tracker_shield_not_applied">Not applied yet</string>
+    <string name="quick_settings_tracker_shield_observing">Observing only</string>
+</resources>

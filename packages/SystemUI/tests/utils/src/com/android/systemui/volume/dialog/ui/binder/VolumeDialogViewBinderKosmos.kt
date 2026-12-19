@@ -23,6 +23,7 @@ import com.android.systemui.volume.dialog.captions.ui.viewmodel.volumeDialogCapt
 import com.android.systemui.volume.dialog.ringer.volumeDialogRingerViewBinder
 import com.android.systemui.volume.dialog.settings.ui.binder.volumeDialogSettingsButtonViewBinder
 import com.android.systemui.volume.dialog.sliders.ui.volumeDialogSlidersViewBinder
+import com.android.systemui.volume.dialog.thinbar.domain.volumeDialogThinBarInteractor
 import com.android.systemui.volume.dialog.ui.utils.jankListenerFactory
 import com.android.systemui.volume.dialog.ui.viewmodel.volumeDialogViewModel
 import com.android.systemui.volume.dialog.utils.volumeTracer
@@ -47,6 +48,7 @@ val Kosmos.volumeDialogViewBinder by
             volumeDialogCaptionsButtonViewModelKosmos,
             jankListenerFactory,
             volumeTracer,
+            volumeDialogThinBarInteractor,
             volumeDialogViewBinders,
         )
     }

@@ -33,6 +33,7 @@ import android.hardware.display.DisplayManager;
 import android.hardware.display.DisplayManager.DisplayListener;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemProperties;
 import android.os.Trace;
 import android.service.wallpaper.WallpaperService;
 import android.util.Log;
@@ -298,6 +299,29 @@ public class ImageWallpaper extends WallpaperService {
             if (canvas != null) {
                 Rect dest = mSurfaceHolder.getSurfaceFrame();
                 try {
+                    int blurType = SystemProperties.getInt("persist.sys.wallpaper.blur_enabled", 0);
+                    // allow for both home and ls wallpaper, lockscreen only, home only
+                    if (blurType == 1 || (blurType == 2 && isLockScreenWallpaper())
+                            || (blurType == 3 && !isLockScreenWallpaper())) {
+                        int userBlurRadius;
+                        switch (blurType) {
+                            case 1: // Frosted glass
+                                userBlurRadius = 200;
+                                break;
+                            default: // Glass
+                                userBlurRadius = 25;
+                                break;
+                        }
+                        bitmap = WallpaperUtils.getBlurredBitmap(bitmap, userBlurRadius,
+                                getDisplayContext());
+                    }
+                    // allow for both home and ls wallpaper, lockscreen only, home only
+                    int dimType = SystemProperties.getInt("persist.sys.wallpaper.dim_enabled", 0);
+                    if (dimType == 1 || (dimType == 2 && isLockScreenWallpaper())
+                            || (dimType == 3 && !isLockScreenWallpaper())) {
+                        int dimLevel = SystemProperties.getInt("persist.sys.wallpaper.dim_level", 10);
+                        bitmap = WallpaperUtils.getDimmedBitmap(bitmap, dimLevel);
+                    }
                     canvas.drawBitmap(bitmap, null, dest, null);
                     mDrawn = true;
                 } finally {
@@ -305,6 +329,10 @@ public class ImageWallpaper extends WallpaperService {
                 }
             }
             Trace.endSection();
+        }
+
+        private boolean isLockScreenWallpaper() {
+            return getWallpaperFlags() == FLAG_LOCK;
         }
 
         @VisibleForTesting

@@ -766,9 +766,6 @@ public class KeyguardSecurityContainer extends ConstraintLayout {
             case PIN:
                 messageId = R.string.kg_too_many_failed_pin_attempts_dialog_message;
                 break;
-            case KnockCode:
-                messageId = R.string.kg_too_many_failed_knock_code_attempts_dialog_message;
-                break;
             case Password:
                 messageId = R.string.kg_too_many_failed_password_attempts_dialog_message;
                 break;

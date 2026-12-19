@@ -35,6 +35,7 @@ import com.android.systemui.qs.logging.QSLogger
 import com.android.systemui.qs.tileimpl.QSTileImpl.DrawableIconWithRes
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.policy.BatteryController
+import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.util.settings.FakeSettings
 import com.android.systemui.util.settings.SecureSettings
 import com.google.common.truth.Truth.assertThat
@@ -59,6 +60,7 @@ class BatterySaverTileTest : SysuiTestCase() {
         private const val USER = 10
     }
 
+    @Mock private lateinit var keyguardStateController: KeyguardStateController
     @Mock private lateinit var userContext: Context
     @Mock private lateinit var qsHost: QSHost
     @Mock private lateinit var uiEventLogger: QsEventLogger
@@ -95,6 +97,7 @@ class BatterySaverTileTest : SysuiTestCase() {
                 qsLogger,
                 batteryController,
                 secureSettings,
+                keyguardStateController,
             )
 
         tile.initialize()

@@ -41,6 +41,7 @@ import com.android.systemui.statusbar.multiDisplayStatusBarLogger
 import com.android.systemui.statusbar.phone.fakeAutoHideControllerStore
 import com.android.systemui.statusbar.phone.mockAutoHideController
 import com.android.systemui.statusbar.phone.ui.statusBarIconController
+import com.android.systemui.statusbar.policy.mockBurnInProtectionController
 import com.android.systemui.statusbar.policy.statusBarConfigurationController
 import com.android.systemui.statusbar.window.data.repository.fakeStatusBarWindowStatePerDisplayRepository
 import com.android.systemui.statusbar.window.fakeStatusBarWindowController
@@ -97,6 +98,7 @@ val Kosmos.statusBarOrchestrator by
             mockShadeSurface,
             bubblesOptional,
             dumpManager,
+            mockBurnInProtectionController,
             powerInteractor,
             primaryBouncerInteractor,
         )

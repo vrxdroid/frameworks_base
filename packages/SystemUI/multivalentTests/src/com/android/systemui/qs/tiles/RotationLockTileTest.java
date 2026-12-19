@@ -16,6 +16,7 @@
 
 package com.android.systemui.qs.tiles;
 
+import com.android.systemui.statusbar.policy.KeyguardStateController;
 import static android.hardware.SensorPrivacyManager.Sensors.CAMERA;
 
 import static junit.framework.TestCase.assertEquals;
@@ -67,6 +68,8 @@ public class RotationLockTileTest extends SysuiTestCase {
 
     private static final String PACKAGE_NAME = "package_name";
 
+    @Mock
+    private KeyguardStateController mKeyguardStateController;
     @Mock
     private PackageManager mPackageManager;
     @Mock
@@ -127,7 +130,8 @@ public class RotationLockTileTest extends SysuiTestCase {
                 mController,
                 mPrivacyManager,
                 mBatteryController,
-                new FakeSettings()
+                new FakeSettings(),
+                mKeyguardStateController
         );
 
         mLockTile.initialize();
@@ -232,7 +236,8 @@ public class RotationLockTileTest extends SysuiTestCase {
                 mController,
                 mPrivacyManager,
                 mBatteryController,
-                new FakeSettings()
+                new FakeSettings(),
+                mKeyguardStateController
         );
 
         otherTile.refreshState();

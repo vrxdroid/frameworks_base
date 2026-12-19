@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.pipeline.wifi.data.repository
 
+import com.android.systemui.statusbar.pipeline.ims.data.model.ImsStateModel
 import com.android.systemui.statusbar.pipeline.shared.data.model.DataActivityModel
 import com.android.systemui.statusbar.pipeline.shared.ui.model.WifiToggleState
 import com.android.systemui.statusbar.pipeline.wifi.data.repository.prod.WifiRepositoryImpl.Companion.ACTIVITY_DEFAULT
@@ -46,6 +47,9 @@ class FakeWifiRepository : WifiRepository {
 
     override val wifiToggleState: MutableStateFlow<WifiToggleState> =
         MutableStateFlow(WifiToggleState.Normal)
+
+    override val imsStates: MutableStateFlow<List<ImsStateModel>> =
+        MutableStateFlow(emptyList())
 
     override fun enableWifi() {
         // No op

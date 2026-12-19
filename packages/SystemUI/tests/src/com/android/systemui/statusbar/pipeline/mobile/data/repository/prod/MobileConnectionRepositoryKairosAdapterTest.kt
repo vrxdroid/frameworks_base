@@ -20,6 +20,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.filters.SmallTest
 import com.android.systemui.activated
 import com.android.systemui.kairos.launchKairosNetwork
+import com.android.systemui.statusbar.pipeline.ims.data.repository.FakeImsRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -58,6 +59,7 @@ class MobileConnectionRepositoryKairosAdapterTest : MobileConnectionRepositoryTe
                             testDispatcher,
                             logger,
                             tableLogger,
+                            FakeImsRepository(SUB_1_ID),
                             flags,
                         )
                     }

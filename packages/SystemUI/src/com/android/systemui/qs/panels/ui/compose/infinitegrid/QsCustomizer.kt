@@ -139,7 +139,7 @@ import java.text.Normalizer
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.dropWhile
 import kotlinx.coroutines.flow.first
-import lineageos.providers.LineageSettings
+import android.provider.Settings
 
 internal enum class CustomizerTab(@StringRes val label: Int) {
     Theme(R.string.qs_custom_tab_theme),
@@ -1364,16 +1364,16 @@ private fun readSliderPlace(
     byPlayer: Boolean,
 ): SliderPlace {
     val show =
-        LineageSettings.Secure.getIntForUser(
+        Settings.Secure.getIntForUser(
             resolver,
-            LineageSettings.Secure.QS_SHOW_BRIGHTNESS_SLIDER,
+            Settings.Secure.QS_SHOW_BRIGHTNESS_SLIDER,
             1,
             UserHandle.USER_CURRENT,
         )
     val position =
-        LineageSettings.Secure.getIntForUser(
+        Settings.Secure.getIntForUser(
             resolver,
-            LineageSettings.Secure.QS_BRIGHTNESS_SLIDER_POSITION,
+            Settings.Secure.QS_BRIGHTNESS_SLIDER_POSITION,
             0,
             UserHandle.USER_CURRENT,
         )

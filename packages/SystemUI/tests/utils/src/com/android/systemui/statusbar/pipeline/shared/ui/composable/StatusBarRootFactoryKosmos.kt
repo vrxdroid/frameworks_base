@@ -46,5 +46,16 @@ val Kosmos.statusBarRootFactory by
             homeStatusBarViewModelFactory = defaultDisplayHomeStatusBarViewModelFactory,
             statusBarRegionSamplingViewModelFactory = statusBarRegionSamplingViewModelFactory,
             headlineViewModelFactory = displayAwareHeadlineViewModelImplFactory,
+            notificationListener = mock(),
+            keyguardStateController = mock(),
+            headsUpManager = mock(),
+            flashlightController = mock(),
+            hotspotController = mock(),
+            zenModeController = mock(),
+            batteryController = mock(),
+            nextAlarmController = mock(),
+            broadcastDispatcher = mock(),
+            caffeineController = mock(),
+            notifSuppressController = mock(),
         )
     }

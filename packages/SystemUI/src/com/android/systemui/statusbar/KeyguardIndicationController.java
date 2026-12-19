@@ -78,6 +78,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
 import android.os.RemoteException;
+import android.os.SystemClock;
 import android.os.UserHandle;
 import android.service.notification.StatusBarNotification;
 import android.os.UserManager;
@@ -144,7 +145,9 @@ import com.android.systemui.statusbar.phone.KeyguardIndicationTextView;
 import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.user.domain.interactor.UserLogoutInteractor;
+import com.android.systemui.voltage.BatteryBarView;
 import com.android.systemui.util.AlarmTimeout;
+import com.android.systemui.util.ScrimUtils;
 import com.android.systemui.util.concurrency.DelayableExecutor;
 import com.android.systemui.util.wakelock.SettableWakeLock;
 import com.android.systemui.util.wakelock.WakeLock;
@@ -267,6 +270,8 @@ public class KeyguardIndicationController {
     private ColorStateList mInitialTextColorState;
     private boolean mVisible;
     private boolean mOrganizationOwnedDevice;
+    private View mTransparentView;
+    private BatteryBarView mBatteryBar;
 
     // these all assume the device is plugged in (wired/wireless/docked) AND chargingOrFull:
     protected boolean mPowerPluggedIn;
@@ -291,6 +296,7 @@ public class KeyguardIndicationController {
     private int mBatteryLevel = -1;
     private boolean mBatteryPresent = true;
     protected long mChargingTimeRemaining;
+    private long mLastChargeTimeComputeMs;
     private Pair<String, BiometricSourceType> mBiometricErrorMessageToShowOnScreenOn;
     private Set<Integer> mCoExFaceAcquisitionMsgIdsToShow;
     private final FaceHelpMessageDeferral mFaceAcquiredMessageDeferral;
@@ -526,6 +532,8 @@ public class KeyguardIndicationController {
         mTopIndicationView = indicationArea.findViewById(R.id.keyguard_indication_text);
         mLockScreenIndicationView = indicationArea.findViewById(
                 R.id.keyguard_indication_text_bottom);
+        mTransparentView = indicationArea.findViewById(R.id.transparent_keyguard_view);
+        mBatteryBar = indicationArea.findViewById(R.id.battery_bar_view);
         if (Flags.indicationTextA11yFix()) {
             setIndicationColorToThemeColor();
         } else {
@@ -1560,16 +1568,28 @@ public class KeyguardIndicationController {
             return;
         }
 
+        boolean showBatteryBar = Settings.System.getIntForUser(mContext.getContentResolver(),
+                Settings.System.CUSTOM_KEYGUARD_SHOW_BATTERY_BAR, 0, UserHandle.USER_CURRENT) == 1;
+        boolean showBatteryBarAlways = Settings.System.getIntForUser(mContext.getContentResolver(),
+                Settings.System.CUSTOM_KEYGUARD_SHOW_BATTERY_BAR_ALWAYS, 0,
+                UserHandle.USER_CURRENT) == 1;
         // A few places might need to hide the indication, so always start by making it visible
         mIndicationArea.setVisibility(VISIBLE);
 
         // Walk down a precedence-ordered list of what indication
         // should be shown based on device state
         if (mDozing) {
+            if (mBatteryBar != null) {
+                mBatteryBar.setVisibility(View.GONE);
+            }
+            if (mTransparentView != null) {
+                mTransparentView.setVisibility(View.GONE);
+            }
+
             boolean useMisalignmentColor = false;
             mLockScreenIndicationView.setVisibility(View.GONE);
             mTopIndicationView.setVisibility(VISIBLE);
-            CharSequence newIndication;
+            CharSequence newIndication = "";
             if (!TextUtils.isEmpty(mBiometricMessage)) {
                 newIndication = mBiometricMessage; // note: doesn't show mBiometricMessageFollowUp
             } else if (!TextUtils.isEmpty(mTransientIndication)) {
@@ -1587,27 +1607,108 @@ public class KeyguardIndicationController {
                 return;
             } else if (mPowerPluggedIn || mEnableBatteryDefender) {
                 newIndication = computePowerIndication();
+                if (mBatteryBar != null && (showBatteryBar || showBatteryBarAlways)) {
+                    mBatteryBar.setVisibility(View.VISIBLE);
+                    mBatteryBar.setBatteryPercent(mBatteryLevel);
+                    mBatteryBar.setBarColor(Color.WHITE);
+                    if (mTransparentView != null) {
+                        mTransparentView.setVisibility(
+                                ambientShowSettingsIcon() ? View.VISIBLE : View.GONE);
+                    }
+                }
             } else {
-                newIndication = NumberFormat.getPercentInstance()
+                String batteryLevel = NumberFormat.getPercentInstance()
                         .format(mBatteryLevel / 100f);
+                String batteryTemp = com.android.internal.util.voltage.VoltageUtils
+                        .batteryTemperature(mContext, false);
+
+                Drawable batteryIcon = mContext.getDrawable(R.drawable.ic_ambient_battery);
+                Drawable cpuIcon = mContext.getDrawable(R.drawable.ic_ambient_cpu);
+                Drawable temperatureIcon = mContext.getDrawable(R.drawable.ic_ambient_temperature);
+
+                if (batteryIcon != null) {
+                    batteryIcon.setBounds(0, 0, batteryIcon.getIntrinsicWidth(),
+                            batteryIcon.getIntrinsicHeight());
+                }
+
+                if (cpuIcon != null) {
+                    cpuIcon.setBounds(0, 0, cpuIcon.getIntrinsicWidth(),
+                            cpuIcon.getIntrinsicHeight());
+                }
+
+                if (temperatureIcon != null) {
+                    temperatureIcon.setBounds(0, 0, temperatureIcon.getIntrinsicWidth(),
+                            temperatureIcon.getIntrinsicHeight());
+                }
+
+                SpannableStringBuilder indicationBuilder = new SpannableStringBuilder();
+
+                switch (getAmbientShowSettings()) {
+                    case 1: // Show battery level
+                        appendIcons(indicationBuilder, batteryLevel, batteryIcon,
+                                ambientShowSettingsIcon());
+                        newIndication = indicationBuilder;
+                        break;
+
+                    case 2: // Battery level & battery temperature
+                        appendIcons(indicationBuilder, batteryLevel, batteryIcon,
+                                ambientShowSettingsIcon());
+                        indicationBuilder.append(" | ");
+                        appendIcons(indicationBuilder, batteryTemp, temperatureIcon,
+                                ambientShowSettingsIcon());
+                        newIndication = indicationBuilder;
+                        break;
+
+                    case 3: // Battery level, battery temperature & CPU temperature
+                        String cpuTemp = com.android.internal.util.voltage.VoltageUtils
+                                .getCPUTemp(mContext);
+                        appendIcons(indicationBuilder, batteryLevel, batteryIcon,
+                                ambientShowSettingsIcon());
+                        indicationBuilder.append(" | ");
+                        appendIcons(indicationBuilder, batteryTemp, temperatureIcon,
+                                ambientShowSettingsIcon());
+                        indicationBuilder.append(" | ");
+                        appendIcons(indicationBuilder, cpuTemp, cpuIcon,
+                                ambientShowSettingsIcon());
+                        newIndication = indicationBuilder;
+                        break;
+
+                    case 0: // Hidden
+                    default:
+                        newIndication = "";
+                        break;
+                }
+
+                if (mBatteryBar != null && showBatteryBarAlways) {
+                    mBatteryBar.setVisibility(View.VISIBLE);
+                    mBatteryBar.setBatteryPercent(mBatteryLevel);
+                    mBatteryBar.setBarColor(Color.WHITE);
+                    if (mTransparentView != null) {
+                        mTransparentView.setVisibility(
+                                ambientShowSettingsIcon() ? View.VISIBLE : View.GONE);
+                    }
+                }
             }
 
             if (!TextUtils.equals(mTopIndicationView.getText(), newIndication)) {
                 mWakeLock.setAcquired(true);
-                final KeyguardIndication.Builder builder = new KeyguardIndication.Builder()
-                        .setMessage(newIndication)
-                        .setTextColor(ColorStateList.valueOf(
-                                useMisalignmentColor
-                                        ? mContext.getColor(R.color.misalignment_text_color)
-                                        : Color.WHITE));
-                if (mBiometricMessage != null && newIndication == mBiometricMessage
-                        || mBiometricMessageFollowUp != null
-                        && newIndication == mBiometricMessageFollowUp) {
-                    builder.setForceAccessibilityLiveRegionAssertive();
+                KeyguardIndication indication = null;
+                if (!TextUtils.isEmpty(newIndication)) {
+                    final KeyguardIndication.Builder builder = new KeyguardIndication.Builder()
+                            .setMessage(newIndication)
+                            .setTextColor(ColorStateList.valueOf(
+                                    useMisalignmentColor
+                                            ? mContext.getColor(R.color.misalignment_text_color)
+                                            : Color.WHITE));
+                    if (mBiometricMessage != null && newIndication == mBiometricMessage
+                            || mBiometricMessageFollowUp != null
+                            && newIndication == mBiometricMessageFollowUp) {
+                        builder.setForceAccessibilityLiveRegionAssertive();
+                    }
+                    indication = builder.build();
                 }
 
-                mTopIndicationView.switchIndication(newIndication,
-                        builder.build(),
+                mTopIndicationView.switchIndication(newIndication, indication,
                         true, () -> mWakeLock.setAcquired(false));
             }
             return;
@@ -1618,6 +1719,26 @@ public class KeyguardIndicationController {
         mTopIndicationView.setText(null);
         mLockScreenIndicationView.setVisibility(View.VISIBLE);
         updateLockScreenIndications(animate, getCurrentUser());
+    }
+
+    private int getAmbientShowSettings() {
+        return Settings.System.getIntForUser(mContext.getContentResolver(),
+                Settings.System.AMBIENT_SHOW_SETTINGS, 0, UserHandle.USER_CURRENT);
+    }
+
+    private boolean ambientShowSettingsIcon() {
+        return Settings.System.getIntForUser(mContext.getContentResolver(),
+                Settings.System.AMBIENT_SHOW_SETTINGS_ICONS, 0, UserHandle.USER_CURRENT) != 0;
+    }
+
+    private void appendIcons(SpannableStringBuilder builder, String text, Drawable icon,
+            boolean showIcon) {
+        if (showIcon && icon != null) {
+            builder.append(" ");
+            builder.setSpan(new ImageSpan(icon), builder.length() - 1, builder.length(),
+                    Spannable.SPAN_INCLUSIVE_EXCLUSIVE);
+        }
+        builder.append(text);
     }
 
     /**
@@ -1900,10 +2021,10 @@ public class KeyguardIndicationController {
             mPowerPluggedInDock = status.isPluggedInDock() && isChargingOrFull;
             mPowerPluggedIn = isPowerPluggedIn(status, isChargingOrFull);
             mPowerCharged = status.isCharged();
-            mChargingWattage = status.maxChargingWattage;
-            mChargingCurrent = status.maxChargingCurrent;
-            mChargingVoltage = status.maxChargingVoltage;
-            mTemperature = status.temperature;
+            mChargingWattage = (int) status.maxChargingWattage;
+            mChargingCurrent = (int) status.maxChargingCurrent;
+            mChargingVoltage = (int) status.maxChargingVoltage;
+            mTemperature = (int) status.temperature;
             final Intent stickyBattery = mContext.registerReceiver(null,
                     new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             mOemRatedWatts = stickyBattery != null
@@ -1917,17 +2038,29 @@ public class KeyguardIndicationController {
             // when the battery is overheated, device doesn't charge so only guard on pluggedIn:
             mEnableBatteryDefender = mBatteryDefender && status.isPluggedIn();
             mIncompatibleCharger = status.incompatibleCharger.orElse(false);
-            try {
-                mChargingTimeRemaining = mPowerPluggedIn
-                        ? mBatteryInfo.computeChargeTimeRemaining() : -1;
-            } catch (RemoteException e) {
-                mKeyguardLogger.log(TAG, ERROR, "Error calling IBatteryStats", e);
-                mChargingTimeRemaining = -1;
+            if (ScrimUtils.get().isKeyguardShowing()) {
+                try {
+                    if (mPowerPluggedIn) {
+                        long now = SystemClock.elapsedRealtime();
+                        if (mChargingTimeRemaining < 0 || !wasPluggedIn
+                                || now - mLastChargeTimeComputeMs >= 3000) {
+                            mChargingTimeRemaining = mBatteryInfo.computeChargeTimeRemaining();
+                            mLastChargeTimeComputeMs = now;
+                        }
+                    } else {
+                        mChargingTimeRemaining = -1;
+                    }
+                } catch (RemoteException e) {
+                    mKeyguardLogger.log(TAG, ERROR, "Error calling IBatteryStats", e);
+                    mChargingTimeRemaining = -1;
+                }
             }
 
             mKeyguardLogger.logRefreshBatteryInfo(isChargingOrFull, mPowerPluggedIn, mBatteryLevel,
                     mBatteryDefender);
-            updateDeviceEntryIndication(!wasPluggedIn && mPowerPluggedInWired);
+            if (ScrimUtils.get().isKeyguardShowing()) {
+                updateDeviceEntryIndication(!wasPluggedIn && mPowerPluggedInWired);
+            }
         }
 
         @Override

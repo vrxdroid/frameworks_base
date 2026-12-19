@@ -22,6 +22,7 @@ import android.view.GestureDetector.SimpleOnGestureListener
 import android.view.MotionEvent
 import com.android.systemui.shade.ShadeController
 import com.android.systemui.shade.ShadeViewController
+import com.android.systemui.statusbar.NTForbiddenSwipeDownQSController
 import com.android.systemui.statusbar.policy.DeviceProvisionedController
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -35,7 +36,9 @@ constructor(
     val shadeViewController: ShadeViewController,
     val shadeController: ShadeController,
     val deviceProvisionedController: DeviceProvisionedController,
+    val forbiddenSwipeDownQSController: NTForbiddenSwipeDownQSController,
 ) {
+    val forbidden get() = forbiddenSwipeDownQSController.getForbiddenSwipeDownQS()
 
     val gestureDetector =
         GestureDetector(
@@ -46,7 +49,7 @@ constructor(
                         shadeController.isShadeEnabled() &&
                             deviceProvisionedController.isDeviceProvisioned()
                     ) {
-                        shadeViewController.onStatusBarLongPress(event)
+                        if (!forbidden) shadeViewController.onStatusBarLongPress(event)
                     }
                 }
             },

@@ -74,7 +74,6 @@ import com.android.systemui.statusbar.pipeline.shared.ui.view.StatusBarIconColor
 import com.android.systemui.tuner.TunerService;
 import com.android.systemui.tuner.TunerService.Tunable;
 
-import lineageos.providers.LineageSettings;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -318,7 +317,7 @@ public class Clock extends TextView implements
                     STATUS_BAR_CLOCK_DATE_FORMAT, STATUS_BAR_CLOCK_PERIOD_SEPARATOR,
                     STATUS_BAR_CLOCK_BOLD, STATUS_BAR_CLOCK_RR_STYLE);
             mContext.getContentResolver().registerContentObserver(
-                    LineageSettings.System.getUriFor(LineageSettings.System.STATUS_BAR_AM_PM),
+                    Settings.System.getUriFor(Settings.System.STATUS_BAR_AM_PM),
                     false, mContentObserver);
             mUserTracker.addCallback(mUserChangedCallback, mContext.getMainExecutor());
             mCurrentUserId = mUserTracker.getUserId();
@@ -881,8 +880,8 @@ public class Clock extends TextView implements
     }
 
     private int readClockAmPm(Context context) {
-        return LineageSettings.System.getIntForUser(
-                context.getContentResolver(), LineageSettings.System.STATUS_BAR_AM_PM,
+        return Settings.System.getIntForUser(
+                context.getContentResolver(), Settings.System.STATUS_BAR_AM_PM,
                 AM_PM_STYLE_GONE, UserHandle.USER_CURRENT);
     }
 

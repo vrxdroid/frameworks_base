@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.pipeline.mobile.data.repository.prod
 import android.testing.TestableLooper
 import androidx.test.filters.SmallTest
 import com.android.systemui.kairos.launchKairosNetwork
+import com.android.systemui.statusbar.pipeline.ims.data.repository.ImsRepositoryImpl
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.FakeCarrierConfigRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionsRepositoryKairosAdapter
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -68,6 +69,13 @@ class MobileConnectionsRepositoryKairosAdapterTest :
                         logFactory = logBufferFactory,
                         carrierConfigRepo = carrierConfigRepo,
                         telephonyManager = telephonyManager,
+                        imsRepoFactory =
+                            ImsRepositoryImpl.Factory(
+                                null,
+                                subscriptionManager,
+                                testDispatcher,
+                                testScope.backgroundScope,
+                            ),
                         mobileRepoFactory = {
                             subId,
                             mobileLogger,
@@ -75,7 +83,8 @@ class MobileConnectionsRepositoryKairosAdapterTest :
                             defaultNetworkName,
                             networkNameSeparator,
                             systemUiCarrierConfig,
-                            telephonyManager ->
+                            telephonyManager,
+                            imsRepo ->
                             MobileConnectionRepositoryKairosImpl(
                                 subId = subId,
                                 context = context,
@@ -90,6 +99,7 @@ class MobileConnectionsRepositoryKairosAdapterTest :
                                 bgDispatcher = testDispatcher,
                                 logger = logger,
                                 tableLogBuffer = mobileLogger,
+                                imsRepo = imsRepo,
                                 flags = flags,
                             )
                         },

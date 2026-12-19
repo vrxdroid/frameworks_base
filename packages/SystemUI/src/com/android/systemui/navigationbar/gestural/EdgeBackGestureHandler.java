@@ -28,7 +28,6 @@ import static com.android.systemui.navigationbar.gestural.Utilities.isTrackpadTh
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_TOUCHPAD_GESTURES_DISABLED;
 import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.isEdgeResizePermitted;
 
-import static org.lineageos.internal.util.DeviceKeysConstants.Action;
 
 import static java.util.stream.Collectors.joining;
 
@@ -112,7 +111,6 @@ import com.android.wm.shell.desktopmode.api.DesktopMode;
 import com.android.wm.shell.pip.Pip;
 import com.android.wm.shell.shared.desktopmode.DesktopState;
 
-import lineageos.providers.LineageSettings;
 
 import dagger.Lazy;
 import dagger.assisted.Assisted;
@@ -148,6 +146,10 @@ public class EdgeBackGestureHandler {
             "gestures.back_timeout", 250);
 
     private static final int MAX_NUM_LOGGED_PREDICTIONS = 10;
+    // Long swipe action ids (formerly Lineage DeviceKeysConstants.Action ordinals)
+    private static final int LONG_SWIPE_ACTION_NOTHING = 0;
+    private static final int LONG_SWIPE_ACTION_VOLUME_PANEL = 16;
+    private static final int LONG_SWIPE_ACTION_COUNT = 20;
     private static final int MAX_NUM_LOGGED_GESTURES = 10;
 
     public static final boolean DEBUG_MISSING_GESTURE = false;
@@ -354,9 +356,9 @@ public class EdgeBackGestureHandler {
                         mWorkbenchController.get().back();
                     } else if (mBackAnimation == null) {
                         boolean sendDown = sendEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK,
-                                isLongPress ? KeyEvent.FLAG_LONG_SWIPE : 0);
+                                0 /* TODO(VoltageRx): edge long swipe needs KeyEvent.FLAG_LONG_SWIPE */);
                         boolean sendUp = sendEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK,
-                                isLongPress ? KeyEvent.FLAG_LONG_SWIPE : 0);
+                                0 /* TODO(VoltageRx): edge long swipe needs KeyEvent.FLAG_LONG_SWIPE */);
                         if (DEBUG_MISSING_GESTURE) {
                             Log.d(DEBUG_MISSING_GESTURE_TAG, "Triggered back: down="
                                     + sendDown + ", up=" + sendUp);
@@ -392,9 +394,7 @@ public class EdgeBackGestureHandler {
 
                 @Override
                 public void setTriggerLongSwipe(boolean triggerLongSwipe) {
-                    if (mBackAnimation != null && !mWorkbenchBack) {
-                        mBackAnimation.setTriggerLongSwipe(triggerLongSwipe);
-                    }
+                    // TODO(VoltageRx): edge long swipe needs BackAnimation#setTriggerLongSwipe
                 }
             };
 
@@ -630,19 +630,20 @@ public class EdgeBackGestureHandler {
         if (mMLEnableWidth > mEdgeWidthLeft) mMLEnableWidth = mEdgeWidthLeft;
 
         mContext.getContentResolver().registerContentObserver(
-                LineageSettings.System.getUriFor(LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION),
+                Settings.System.getUriFor(Settings.System.KEY_EDGE_LONG_SWIPE_ACTION),
                 false, new ContentObserver(mUiThreadContext.getHandler()) {
                     @Override
                     public void onChange(boolean selfChange) {
-                        mIsLongSwipeEnabled = Action.fromIntSafe(
-                                LineageSettings.System.getInt(mContext.getContentResolver(),
-                                        LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION,
-                                        Action.VOLUME_PANEL.ordinal())) != Action.NOTHING;
+                        final int action = Settings.System.getInt(mContext.getContentResolver(),
+                                Settings.System.KEY_EDGE_LONG_SWIPE_ACTION,
+                                LONG_SWIPE_ACTION_VOLUME_PANEL);
+                        mIsLongSwipeEnabled = action > LONG_SWIPE_ACTION_NOTHING
+                                && action < LONG_SWIPE_ACTION_COUNT;
                         updateLongSwipeWidth();
                     }
                 });
-        mContext.getContentResolver().notifyChange(LineageSettings.System.getUriFor(
-                LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION), null);
+        mContext.getContentResolver().notifyChange(Settings.System.getUriFor(
+                Settings.System.KEY_EDGE_LONG_SWIPE_ACTION), null);
 
         updateBackArrowSetting();
         updateEdgeHapticSetting();

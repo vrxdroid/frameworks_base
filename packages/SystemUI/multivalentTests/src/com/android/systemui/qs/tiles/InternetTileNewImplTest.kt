@@ -38,6 +38,7 @@ import com.android.systemui.statusbar.pipeline.airplane.data.repository.airplane
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.fake
 import com.android.systemui.statusbar.pipeline.airplane.domain.interactor.airplaneModeInteractor
 import com.android.systemui.statusbar.pipeline.ethernet.domain.EthernetInteractor
+import com.android.systemui.statusbar.pipeline.ims.data.repository.FakeCommonImsRepository
 import com.android.systemui.statusbar.pipeline.mobile.domain.interactor.FakeMobileIconsInteractor
 import com.android.systemui.statusbar.pipeline.mobile.util.FakeMobileMappingsProxy
 import com.android.systemui.statusbar.pipeline.shared.data.model.DefaultConnectionModel
@@ -49,6 +50,7 @@ import com.android.systemui.statusbar.pipeline.wifi.data.repository.FakeWifiRepo
 import com.android.systemui.statusbar.pipeline.wifi.domain.interactor.WifiInteractorImpl
 import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiNetworkModel
 import com.android.systemui.statusbar.pipeline.wifi.shared.model.WifiScanEntry
+import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.testKosmos
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -82,11 +84,17 @@ class InternetTileNewImplTest : SysuiTestCase() {
     private var mobileIconsInteractor = FakeMobileIconsInteractor(FakeMobileMappingsProxy(), mock())
     private var wifiRepository = FakeWifiRepository()
     private var wifiInteractor =
-        WifiInteractorImpl(connectivityRepository, wifiRepository, testScope.backgroundScope)
+        WifiInteractorImpl(
+            connectivityRepository,
+            wifiRepository,
+            FakeCommonImsRepository(),
+            testScope.backgroundScope,
+        )
     private lateinit var viewModel: InternetTileViewModel
 
     private lateinit var looper: TestableLooper
 
+    @Mock private lateinit var keyguardStateController: KeyguardStateController
     @Mock private lateinit var host: QSHost
     @Mock private lateinit var eventLogger: QsEventLogger
     @Mock private lateinit var metricsLogger: MetricsLogger
@@ -121,6 +129,7 @@ class InternetTileNewImplTest : SysuiTestCase() {
         underTest =
             InternetTileNewImpl(
                 host,
+                keyguardStateController,
                 eventLogger,
                 looper.looper,
                 Handler(looper.looper),

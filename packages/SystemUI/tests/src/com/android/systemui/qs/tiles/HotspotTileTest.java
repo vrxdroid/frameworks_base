@@ -45,6 +45,7 @@ import com.android.systemui.qs.QsEventLogger;
 import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
+import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.statusbar.policy.DataSaverController;
 import com.android.systemui.statusbar.policy.HotspotController;
 
@@ -67,6 +68,8 @@ public class HotspotTileTest extends SysuiTestCase {
 
     @Rule
     public MockitoRule mRule = MockitoJUnit.rule();
+    @Mock
+    private KeyguardStateController mKeyguardStateController;
     @Mock
     private QSHost mHost;
     @Mock
@@ -108,7 +111,8 @@ public class HotspotTileTest extends SysuiTestCase {
                 mock(QSLogger.class),
                 mHotspotController,
                 mDataSaverController,
-                mUserManager
+                mUserManager,
+                mKeyguardStateController
         );
 
         mTile.initialize();

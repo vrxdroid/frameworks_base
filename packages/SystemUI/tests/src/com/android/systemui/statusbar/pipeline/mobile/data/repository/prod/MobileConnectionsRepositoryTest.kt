@@ -57,6 +57,8 @@ import com.android.systemui.log.table.TableLogBufferFactory
 import com.android.systemui.log.table.logcatTableLogBuffer
 import com.android.systemui.statusbar.connectivity.WifiPickerTrackerFactory
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.FakeAirplaneModeRepository
+import com.android.systemui.statusbar.pipeline.ims.data.repository.ImsRepositoryImpl
+import com.android.systemui.statusbar.pipeline.ims.data.repository.commonImsRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.MobileInputLogger
 import com.android.systemui.statusbar.pipeline.mobile.data.model.SubscriptionModel
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.CarrierConfigRepository
@@ -490,6 +492,7 @@ abstract class MobileConnectionsRepositoryTest<T : MobileConnectionsRepository> 
                 wifiManager,
                 wifiLogBuffer,
                 wifiTableLogBuffer,
+                kosmos.commonImsRepository,
             )
 
         carrierConfigRepository = kosmos.carrierConfigRepository
@@ -521,6 +524,13 @@ abstract class MobileConnectionsRepositoryTest<T : MobileConnectionsRepository> 
                 logFactory = logBufferFactory,
                 mobileRepoFactory = connectionFactory,
                 carrierMergedRepoFactory = carrierMergedFactory,
+                imsRepoFactory =
+                    ImsRepositoryImpl.Factory(
+                        null,
+                        subscriptionManager,
+                        testDispatcher,
+                        testScope.backgroundScope,
+                    ),
             )
 
         underTest = recreateRepo()

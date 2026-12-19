@@ -29,6 +29,7 @@ import com.android.systemui.statusbar.connectivity.WifiIcons.WIFI_NO_INTERNET_IC
 import com.android.systemui.statusbar.connectivity.WifiIcons.WIFI_NO_NETWORK
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.AirplaneModeRepository
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.airplaneModeRepository
+import com.android.systemui.statusbar.pipeline.ims.data.repository.FakeCommonImsRepository
 import com.android.systemui.statusbar.pipeline.shared.ConnectivityConstants
 import com.android.systemui.statusbar.pipeline.shared.data.model.ConnectivitySlot
 import com.android.systemui.statusbar.pipeline.shared.data.repository.FakeConnectivityRepository
@@ -84,7 +85,12 @@ internal class WifiViewModelIconParameterizedTest(private val testCase: TestCase
         wifiRepository = FakeWifiRepository()
         wifiRepository.setIsWifiEnabled(true)
         scope = CoroutineScope(IMMEDIATE)
-        interactor = WifiInteractorImpl(connectivityRepository, wifiRepository, scope)
+        interactor = WifiInteractorImpl(
+                connectivityRepository,
+                wifiRepository,
+                FakeCommonImsRepository(),
+                scope,
+            )
     }
 
     @After

@@ -20,6 +20,7 @@ import android.content.applicationContext
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.shade.shadeController
 import com.android.systemui.shade.shadeViewController
+import com.android.systemui.statusbar.nTForbiddenSwipeDownQSController
 import com.android.systemui.statusbar.policy.deviceProvisionedController
 import org.mockito.kotlin.mock
 
@@ -30,6 +31,7 @@ val Kosmos.statusBarLongPressGestureDetectorImpl by
             shadeViewController,
             shadeController,
             deviceProvisionedController,
+            nTForbiddenSwipeDownQSController,
         )
     }
 

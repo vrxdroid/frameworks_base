@@ -63,6 +63,7 @@ class DragDownHelperTest : SysuiTestCase() {
             naturalScrollingSettingObserver,
             FakeShadeRepository(),
             mContext,
+            mock(),
         ).also {
             it.expandCallback = expandCallback
         }

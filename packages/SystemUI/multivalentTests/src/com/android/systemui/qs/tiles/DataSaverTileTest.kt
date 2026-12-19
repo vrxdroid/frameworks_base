@@ -35,6 +35,7 @@ import com.android.systemui.res.R
 import com.android.systemui.shade.domain.interactor.FakeShadeDialogContextInteractor
 import com.android.systemui.statusbar.phone.SystemUIDialog
 import com.android.systemui.statusbar.policy.DataSaverController
+import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.util.mockito.whenever
 import com.google.common.truth.Truth.assertThat
 import org.junit.After
@@ -50,6 +51,7 @@ import org.mockito.kotlin.eq
 @SmallTest
 class DataSaverTileTest : SysuiTestCase() {
 
+    @Mock private lateinit var keyguardStateController: KeyguardStateController
     @Mock private lateinit var mHost: QSHost
     @Mock private lateinit var mMetricsLogger: MetricsLogger
     @Mock private lateinit var mQsLogger: QSLogger
@@ -88,6 +90,7 @@ class DataSaverTileTest : SysuiTestCase() {
                 mDialogTransitionAnimator,
                 systemUIDialogFactory,
                 FakeShadeDialogContextInteractor(mContext),
+                keyguardStateController,
             )
     }
 

@@ -22,7 +22,6 @@ import com.android.systemui.LatencyTester
 import com.android.systemui.SliceBroadcastRelayHandler
 import com.android.systemui.accessibility.Magnification
 import com.android.systemui.ax.AxPlatformServiceImpl
-import com.axion.applocker.AxAppLockerHelper
 import com.android.systemui.back.domain.interactor.BackActionInteractor
 import com.android.systemui.biometrics.BiometricNotificationService
 import com.android.systemui.bouncer.domain.startable.BouncerStartable
@@ -54,6 +53,8 @@ import com.android.systemui.mediaprojection.taskswitcher.MediaProjectionTaskSwit
 import com.android.systemui.shortcut.ShortcutKeyDispatcher
 import com.android.systemui.statusbar.ImmersiveModeConfirmation
 import com.android.systemui.statusbar.gesture.GesturePointerEventListener
+import com.android.systemui.smartpixels.SmartPixelsReceiver
+import com.android.systemui.voltage.BatteryInfoNotificationController
 import com.android.systemui.statusbar.notification.InstantAppNotifier
 import com.android.systemui.statusbar.notification.headsup.StatusBarHeadsUpChangeListener
 import com.android.systemui.stylus.StylusUsiPowerStartable
@@ -344,14 +345,23 @@ abstract class SystemUICoreStartableModule {
     @ClassKey(AxPlatformServiceImpl::class)
     abstract fun bindAxPlatformService(impl: AxPlatformServiceImpl): CoreStartable
 
-    @Binds
-    @IntoMap
-    @ClassKey(AxAppLockerHelper::class)
-    abstract fun bindAxAppLockerHelper(impl: AxAppLockerHelper): CoreStartable
-
     /** Inject into KeyguardSmartspaceStartable. */
     @Binds
     @IntoMap
     @ClassKey(KeyguardSmartspaceStartable::class)
     abstract fun bindKeyguardSmartspaceStartable(impl: KeyguardSmartspaceStartable): CoreStartable
+
+    /** Inject into SmartPixelsReceiver. */
+    @Binds
+    @IntoMap
+    @ClassKey(SmartPixelsReceiver::class)
+    abstract fun bindSmartPixelsReceiver(sysui: SmartPixelsReceiver): CoreStartable
+
+    /** Inject into BatteryInfoNotificationController. */
+    @Binds
+    @IntoMap
+    @ClassKey(BatteryInfoNotificationController::class)
+    abstract fun bindBatteryInfoNotificationController(
+        impl: BatteryInfoNotificationController
+    ): CoreStartable
 }

@@ -74,6 +74,7 @@ import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.pipeline.airplane.data.repository.AirplaneModeRepository
 import com.android.systemui.statusbar.pipeline.dagger.MobileSummaryLog
+import com.android.systemui.statusbar.pipeline.ims.data.repository.ImsRepositoryImpl
 import com.android.systemui.statusbar.pipeline.mobile.StatusBarMobileIconKairos
 import com.android.systemui.statusbar.pipeline.mobile.data.MobileInputLogger
 import com.android.systemui.statusbar.pipeline.mobile.data.model.NetworkNameModel
@@ -650,6 +651,7 @@ constructor(
     private val telephonyManager: TelephonyManager,
     private val mobileRepoFactory: MobileConnectionRepositoryKairosImpl.Factory,
     private val mergedRepoFactory: CarrierMergedConnectionRepositoryKairos.Factory,
+    private val imsRepoFactory: ImsRepositoryImpl.Factory,
 ) : MobileConnectionsRepositoryKairosImpl.ConnectionRepoFactory {
 
     private val networkNameSeparator: String =
@@ -673,6 +675,7 @@ constructor(
                     networkNameSeparator,
                     carrierConfigRepo.getOrCreateConfigForSubId(subId),
                     telephonyManager.createForSubscriptionId(subId),
+                    imsRepoFactory.build(subId),
                 )
             }
             FullMobileConnectionRepositoryKairos(

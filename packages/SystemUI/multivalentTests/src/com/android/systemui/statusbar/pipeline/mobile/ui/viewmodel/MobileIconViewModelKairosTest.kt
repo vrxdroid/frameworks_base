@@ -95,6 +95,8 @@ class MobileIconViewModelKairosTest : SysuiTestCase() {
             mobileIconsInteractorKairos.defaultMobileIconGroup,
             mobileIconsInteractorKairos.isDefaultConnectionFailed,
             mobileIconsInteractorKairos.isForceHidden,
+            mobileIconsInteractorKairos.isMobileHdForceHidden,
+            mobileIconsInteractorKairos.isVoWifiForceHidden,
             repository,
             context,
             MobileIconCarrierIdOverridesFake(),

@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.pipeline.mobile.data.repository.prod
 import androidx.test.filters.SmallTest
 import com.android.systemui.activated
 import com.android.systemui.kairos.launchKairosNetwork
+import com.android.systemui.statusbar.pipeline.ims.data.repository.FakeImsRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -55,6 +56,7 @@ class MobileConnectionKairosAdapterTelephonySmokeTests : MobileConnectionTelepho
                             testDispatcher,
                             logger,
                             tableLogger,
+                            FakeImsRepository(MobileConnectionRepositoryTest.SUB_1_ID),
                             flags,
                         )
                     }

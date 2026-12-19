@@ -16,8 +16,6 @@
 
 package com.android.systemui.lineage
 
-import com.android.systemui.CoreStartable
-import com.android.systemui.accessories.AccessoryPopupStartable
 import com.android.systemui.qs.QsEventLogger
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.shared.model.TileCategory
@@ -28,9 +26,8 @@ import com.android.systemui.qs.tiles.BypassChargeTile
 import com.android.systemui.qs.tiles.CaffeineTile
 import com.android.systemui.qs.tiles.HeadsUpTile
 import com.android.systemui.qs.tiles.PowerShareTile
-import com.android.systemui.qs.tiles.PreferredNetworkTile
-import com.android.systemui.qs.tiles.ProfilesTile
 import com.android.systemui.qs.tiles.ReadingModeTile
+import com.android.systemui.qs.tiles.PreferredNetworkTile
 import com.android.systemui.qs.tiles.LookTile
 import com.android.systemui.qs.tiles.ModesTile
 import com.android.systemui.qs.tiles.RrMediaTile
@@ -51,18 +48,11 @@ import com.android.systemui.res.R
 import dagger.Binds
 import dagger.Module
 import dagger.Provides
-import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
 import dagger.multibindings.StringKey
 
 @Module
 interface LineageModule {
-    /** Inject AccessoryPopupStartable into the CoreStartable map */
-    @Binds
-    @IntoMap
-    @ClassKey(AccessoryPopupStartable::class)
-    fun bindAccessoryPopupStartable(startable: AccessoryPopupStartable): CoreStartable
-
     /** Inject AmbientDisplayTile into tileMap in QSModule */
     @Binds
     @IntoMap
@@ -152,23 +142,17 @@ interface LineageModule {
     @StringKey(PowerShareTile.TILE_SPEC)
     fun bindPowerShareTile(powerShareTile: PowerShareTile): QSTileImpl<*>
 
-    /** Inject PreferredNetworkTile into tileMap in QSModule */
-    @Binds
-    @IntoMap
-    @StringKey(PreferredNetworkTile.TILE_SPEC)
-    fun bindPreferredNetworkTile(preferredNetworkTile: PreferredNetworkTile): QSTileImpl<*>
-
-    /** Inject ProfilesTile into tileMap in QSModule */
-    @Binds
-    @IntoMap
-    @StringKey(ProfilesTile.TILE_SPEC)
-    fun bindProfilesTile(profilesTile: ProfilesTile): QSTileImpl<*>
-
     /** Inject ReadingModeTile into tileMap in QSModule */
     @Binds
     @IntoMap
     @StringKey(ReadingModeTile.TILE_SPEC)
     fun bindReadingModeTile(readingModeTile: ReadingModeTile): QSTileImpl<*>
+
+    /** Inject PreferredNetworkTile into tileMap in QSModule */
+    @Binds
+    @IntoMap
+    @StringKey(PreferredNetworkTile.TILE_SPEC)
+    fun bindPreferredNetworkTile(preferredNetworkTile: PreferredNetworkTile): QSTileImpl<*>
 
     /** Inject SyncTile into tileMap in QSModule */
     @Binds
@@ -194,9 +178,8 @@ interface LineageModule {
         const val CAFFEINE_TILE_SPEC = "caffeine"
         const val HEADS_UP_TILE_SPEC = "heads_up"
         const val POWERSHARE_TILE_SPEC = "powershare"
-        const val PREFERRED_NETWORK_TILE_SPEC = "preferred_network"
-        const val PROFILES_TILE_SPEC = "profiles"
         const val READING_MODE_TILE_SPEC = "reading_mode"
+        const val PREFERRED_NETWORK_TILE_SPEC = "preferred_network"
         const val SYNC_TILE_SPEC = "sync"
         const val USB_TETHER_TILE_SPEC = "usb_tether"
         const val VPN_TILE_SPEC = "vpn"
@@ -289,36 +272,6 @@ interface LineageModule {
                     ),
                 instanceId = uiEventLogger.getNewInstanceId(),
                 category = TileCategory.UTILITIES,
-            )
-
-        @Provides
-        @IntoMap
-        @StringKey(PROFILES_TILE_SPEC)
-        fun provideProfilesTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
-            QSTileConfig(
-                tileSpec = TileSpec.create(PROFILES_TILE_SPEC),
-                uiConfig =
-                    QSTileUIConfig.Resource(
-                        iconRes = R.drawable.ic_qs_profiles,
-                        labelRes = R.string.quick_settings_profiles_label
-                    ),
-                instanceId = uiEventLogger.getNewInstanceId(),
-                category = TileCategory.UTILITIES,
-            )
-
-        @Provides
-        @IntoMap
-        @StringKey(READING_MODE_TILE_SPEC)
-        fun provideReadingModeTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
-            QSTileConfig(
-                tileSpec = TileSpec.create(READING_MODE_TILE_SPEC),
-                uiConfig =
-                    QSTileUIConfig.Resource(
-                        iconRes = R.drawable.ic_qs_reader,
-                        labelRes = R.string.quick_settings_reading_mode
-                    ),
-                instanceId = uiEventLogger.getNewInstanceId(),
-                category = TileCategory.DISPLAY,
             )
 
         @Provides
@@ -454,6 +407,21 @@ interface LineageModule {
                     ),
                 instanceId = uiEventLogger.getNewInstanceId(),
                 category = TileCategory.PRIVACY,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(READING_MODE_TILE_SPEC)
+        fun provideReadingModeTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(READING_MODE_TILE_SPEC),
+                uiConfig =
+                    QSTileUIConfig.Resource(
+                        iconRes = R.drawable.ic_qs_reader,
+                        labelRes = R.string.quick_settings_reading_mode
+                    ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.DISPLAY,
             )
 
         @Provides

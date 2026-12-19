@@ -24,6 +24,7 @@ import com.android.systemui.keyguard.data.repository.fakeCommandQueue
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.navigationbar.mockNavigationBarController
 import com.android.systemui.statusbar.mockCommandQueueCallbacks
+import com.android.systemui.statusbar.policy.mockBurnInProtectionController
 
 var Kosmos.commandQueueInitializer by
     Kosmos.Fixture {
@@ -35,5 +36,6 @@ var Kosmos.commandQueueInitializer by
             initController,
             fakeStatusBarService,
             mockNavigationBarController,
+            mockBurnInProtectionController,
         )
     }

@@ -21,6 +21,7 @@ import com.android.systemui.flags.featureFlagsClassic
 import com.android.systemui.kairos.ActivatedKairosFixture
 import com.android.systemui.kosmos.Kosmos
 import com.android.systemui.log.table.logcatTableLogBuffer
+import com.android.systemui.statusbar.pipeline.ims.data.repository.commonImsRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.mobileConnectionsRepositoryKairos
 import com.android.systemui.statusbar.pipeline.shared.data.repository.connectivityRepository
 import com.android.systemui.statusbar.policy.data.repository.userSetupRepository
@@ -34,6 +35,7 @@ val Kosmos.mobileIconsInteractorKairos by ActivatedKairosFixture {
         connectivityRepository,
         userSetupRepository,
         applicationContext,
+        commonImsRepository,
         featureFlagsClassic,
     )
 }

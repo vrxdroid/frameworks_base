@@ -115,6 +115,7 @@ import com.android.systemui.privacy.PrivacyModule;
 import com.android.systemui.process.condition.SystemProcessCondition;
 import com.android.systemui.qs.FgsManagerController;
 import com.android.systemui.qs.FgsManagerControllerImpl;
+import com.android.systemui.qs.dagger.voltage.VoltageModule;
 import com.android.systemui.qs.footer.dagger.FooterActionsModule;
 import com.android.systemui.qs.tiles.impl.qr.ui.model.QRCodeScannerModule;
 import com.android.systemui.recents.Recents;
@@ -181,6 +182,7 @@ import com.android.systemui.temporarydisplay.dagger.TemporaryDisplayModule;
 import com.android.systemui.topui.TopUiController;
 import com.android.systemui.topui.TopUiModule;
 import com.android.systemui.touchpad.TouchpadModule;
+import com.android.systemui.tracker.TrackerShieldModule;
 import com.android.systemui.tuner.dagger.TunerModule;
 import com.android.systemui.uimode.data.UiModeModule;
 import com.android.systemui.usb.UsbModule;
@@ -257,6 +259,7 @@ import javax.inject.Named;
         CommonUsageStatsDataLayerModule.class,
         ConfigurationControllerModule.class,
         ConnectivityModule.class,
+        TrackerShieldModule.class,
         ControlsModule.class,
         DemoModeModule.class,
         DesktopModule.class,
@@ -266,6 +269,7 @@ import javax.inject.Named;
         DreamModule.class,
         DoubleTapToSleepModule.class,
         EventLogModule.class,
+        VoltageModule.class,
         FalsingModule.class,
         FlagsModule.class,
         FlagDependenciesModule.class,

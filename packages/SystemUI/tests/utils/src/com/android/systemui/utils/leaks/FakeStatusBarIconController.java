@@ -20,6 +20,7 @@ import android.testing.LeakCheck;
 import androidx.annotation.Nullable;
 
 import com.android.internal.statusbar.StatusBarIcon;
+import com.android.systemui.statusbar.phone.PhoneStatusBarPolicy.NetworkTrafficState;
 import com.android.systemui.statusbar.phone.ui.IconManager;
 import com.android.systemui.statusbar.phone.ui.StatusBarIconController;
 
@@ -73,6 +74,10 @@ public class FakeStatusBarIconController extends BaseLeakChecker<IconManager>
     public void setResourceIcon(String slot, @Nullable String resPackage, int iconResId,
             @Nullable Drawable preloadedIcon, CharSequence contentDescription,
             StatusBarIcon.Shape shape) {
+    }
+
+    @Override
+    public void setNetworkTraffic(String slot, NetworkTrafficState state) {
     }
 
     @Override

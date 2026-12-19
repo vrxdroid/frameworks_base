@@ -41,6 +41,7 @@ import com.android.systemui.statusbar.CommandQueue
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.commandQueue
 import com.android.systemui.statusbar.lockscreenShadeTransitionController
+import com.android.systemui.statusbar.nTForbiddenSwipeDownQSController
 import com.android.systemui.statusbar.notification.collection.EntryAdapterFactoryImpl
 import com.android.systemui.statusbar.notification.collection.NotificationEntry
 import com.android.systemui.statusbar.notification.collection.NotificationEntryBuilder
@@ -274,6 +275,7 @@ class StatusBarNotificationPresenterTest : SysuiTestCase() {
                 /* remoteInputManagerCallback = */ mock(),
                 /* notificationListContainer = */ mock(),
                 kosmos.deviceUnlockedInteractor,
+                kosmos.nTForbiddenSwipeDownQSController,
             )
             .also { initController.executePostInitTasks() }
     }

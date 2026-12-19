@@ -342,8 +342,9 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         @Override
         public void onLongSwipeKeyEvent(int keycode, int displayId) {
             verifyCallerAndClearCallingIdentityPostMain("onLongSwipeKeyEvent", () -> {
-                sendEvent(KeyEvent.ACTION_DOWN, keycode, displayId, 0, KeyEvent.FLAG_LONG_SWIPE);
-                sendEvent(KeyEvent.ACTION_UP, keycode, displayId, 0, KeyEvent.FLAG_LONG_SWIPE);
+                // TODO(VoltageRx): edge long swipe needs KeyEvent.FLAG_LONG_SWIPE
+                sendEvent(KeyEvent.ACTION_DOWN, keycode, displayId, 0, 0);
+                sendEvent(KeyEvent.ACTION_UP, keycode, displayId, 0, 0);
             });
         }
 

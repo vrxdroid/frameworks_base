@@ -38,6 +38,8 @@ import com.android.systemui.kosmos.applicationCoroutineScope
 import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.tableLogBufferFactory
+import com.android.systemui.statusbar.pipeline.ims.data.model.ImsStateModel
+import com.android.systemui.statusbar.pipeline.ims.data.repository.FakeCommonImsRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.model.DataConnectionState
 import com.android.systemui.statusbar.pipeline.mobile.data.model.NetworkNameModel
 import com.android.systemui.statusbar.pipeline.mobile.data.model.ResolvedNetworkType
@@ -72,6 +74,7 @@ class MobileIconsInteractorKairosAdapterTest : MobileIconsInteractorTestBase() {
                     connectivityRepository = connectivityRepository,
                     userSetupRepo = userSetupRepo,
                     context = context,
+                    commonImsRepo = FakeCommonImsRepository(),
                     featureFlagsClassic = featureFlagsClassic,
                 )
                 .also { activateKairosActivatable(it) }
@@ -181,6 +184,7 @@ class MobileIconsInteractorKairosAdapterTest : MobileIconsInteractorTestBase() {
         override val isAllowedDuringAirplaneMode: State<Boolean>,
         override val hasPrioritizedNetworkCapabilities: State<Boolean>,
         override val isInEcmMode: State<Boolean>,
+        override val imsState: State<ImsStateModel>,
     ) : MobileConnectionRepositoryKairos {
         override fun setDataEnabled(enabled: Boolean) {
             unwrapped.setDataEnabled(enabled)
@@ -221,6 +225,7 @@ class MobileIconsInteractorKairosAdapterTest : MobileIconsInteractorTestBase() {
                     isAllowedDuringAirplaneMode = isAllowedDuringAirplaneMode.toState(),
                     hasPrioritizedNetworkCapabilities = hasPrioritizedNetworkCapabilities.toState(),
                     isInEcmMode = stateOf(false),
+                    imsState = imsState.toState(),
                 )
             }
     }

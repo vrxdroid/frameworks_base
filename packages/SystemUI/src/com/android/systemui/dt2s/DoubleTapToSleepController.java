@@ -50,7 +50,7 @@ import javax.inject.Inject;
 
 import dagger.Lazy;
 
-import lineageos.providers.LineageSettings;
+import android.provider.Settings;
 
 /**
  * Double tap to sleep for the Pixel Launcher home screen.
@@ -71,7 +71,7 @@ public final class DoubleTapToSleepController implements CoreStartable, TunerSer
     private static final String LAUNCHER_PKG = "com.google.android.apps.nexuslauncher";
     private static final String MONITOR_NAME = "dt2s-monitor";
     private static final String DOUBLE_TAP_SLEEP_GESTURE =
-            "lineagesystem:" + LineageSettings.System.DOUBLE_TAP_SLEEP_GESTURE;
+            "system:" + Settings.System.DOUBLE_TAP_SLEEP_GESTURE;
 
     // Regions of the home screen where a double tap is ignored: status bar + At a Glance at the
     // top, search bar + dock at the bottom. Capped as a fraction of the screen for landscape.
@@ -277,7 +277,7 @@ public final class DoubleTapToSleepController implements CoreStartable, TunerSer
         if (!DOUBLE_TAP_SLEEP_GESTURE.equals(key)) return;
         final boolean enabled = TunerService.parseIntegerSwitch(newValue,
                 mContext.getResources().getBoolean(
-                        org.lineageos.platform.internal.R.bool.config_dt2sGestureEnabledByDefault));
+                        com.android.internal.R.bool.config_dt2sGestureEnabledByDefault));
         mMainHandler.post(() -> {
             if (mEnabled.getAndSet(enabled) == enabled) return;
             Log.d(TAG, "DT2S " + (enabled ? "enabled" : "disabled"));

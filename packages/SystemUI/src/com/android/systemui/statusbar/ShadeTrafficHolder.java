@@ -11,7 +11,7 @@ import android.graphics.Rect;
 import android.util.AttributeSet;
 import android.widget.FrameLayout;
 
-import org.lineageos.internal.statusbar.LineageStatusBarItem;
+import com.android.systemui.rr.statusbar.LineageStatusBarItem;
 
 import java.util.ArrayList;
 

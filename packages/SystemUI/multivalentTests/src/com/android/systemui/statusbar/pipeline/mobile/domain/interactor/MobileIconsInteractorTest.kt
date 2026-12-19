@@ -35,6 +35,7 @@ import com.android.systemui.kosmos.runCurrent
 import com.android.systemui.kosmos.runTest
 import com.android.systemui.kosmos.testScope
 import com.android.systemui.statusbar.core.NewStatusBarIcons
+import com.android.systemui.statusbar.pipeline.ims.data.repository.FakeCommonImsRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.model.SubscriptionModel
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.FakeMobileConnectionRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.fake
@@ -66,6 +67,7 @@ class MobileIconsInteractorTest : MobileIconsInteractorTestBase() {
             connectivityRepository,
             FakeUserSetupRepository(),
             testScope.backgroundScope,
+            FakeCommonImsRepository(),
             context,
             featureFlagsClassic,
         )

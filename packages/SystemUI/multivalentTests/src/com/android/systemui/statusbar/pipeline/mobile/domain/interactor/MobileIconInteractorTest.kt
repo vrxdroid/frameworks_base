@@ -72,6 +72,8 @@ class MobileIconInteractorTest : MobileIconInteractorTestBase() {
             mobileIconsInteractor.defaultMobileIconGroup,
             mobileIconsInteractor.isDefaultConnectionFailed,
             mobileIconsInteractor.isForceHidden,
+            mobileIconsInteractor.isMobileHdForceHidden,
+            mobileIconsInteractor.isVoWifiForceHidden,
             connectionRepository,
             context,
             overrides,

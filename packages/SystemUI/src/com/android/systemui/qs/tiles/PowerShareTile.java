@@ -44,8 +44,6 @@ import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.policy.BatteryController;
 
-import org.lineageos.internal.logging.LineageMetricsLogger;
-
 import vendor.lineage.powershare.IPowerShare;
 
 import javax.inject.Inject;
@@ -217,7 +215,7 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
 
     @Override
     public int getMetricsCategory() {
-        return LineageMetricsLogger.TILE_POWERSHARE;
+        return MetricsLogger.VIEW_UNKNOWN;
     }
 
     @Override

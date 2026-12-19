@@ -23,6 +23,7 @@ import com.android.systemui.plugins.volumeDialogController
 import com.android.systemui.shade.domain.interactor.shadeInteractor
 import com.android.systemui.shared.settings.data.repository.secureSettingsRepository
 import com.android.systemui.volume.dialog.data.repository.volumeDialogVisibilityRepository
+import com.android.systemui.volume.dialog.thinbar.domain.volumeDialogThinBarInteractor
 import com.android.systemui.volume.dialog.utils.volumeTracer
 
 val Kosmos.volumeDialogVisibilityInteractor by
@@ -38,5 +39,6 @@ val Kosmos.volumeDialogVisibilityInteractor by
             secureSettingsRepository,
             shadeInteractor,
             expandedAudioTileDetailsFeatureInteractor,
+            volumeDialogThinBarInteractor,
         )
     }

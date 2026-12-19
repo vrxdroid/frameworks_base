@@ -16,6 +16,7 @@
 
 package com.android.systemui.qs.tiles;
 
+import com.android.systemui.statusbar.policy.KeyguardStateController;
 import static junit.framework.Assert.assertFalse;
 import static junit.framework.Assert.assertTrue;
 
@@ -56,6 +57,8 @@ public class NfcTileTest extends SysuiTestCase {
     private static final String TILES_STOCK_WITH_NFC = "wifi,cell,battery,dnd,nfc,flashlight,bt";
 
     @Mock
+    private KeyguardStateController mKeyguardStateController;
+    @Mock
     private Context mMockContext;
     @Mock
     private PackageManager mPackageManager;
@@ -95,7 +98,8 @@ public class NfcTileTest extends SysuiTestCase {
                 mStatusBarStateController,
                 mActivityStarter,
                 mQSLogger,
-                mBroadcastDispatcher
+                mBroadcastDispatcher,
+                mKeyguardStateController
         );
 
         mNfcTile.initialize();

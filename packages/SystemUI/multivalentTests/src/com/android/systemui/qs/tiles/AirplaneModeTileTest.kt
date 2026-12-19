@@ -34,6 +34,7 @@ import com.android.systemui.qs.logging.QSLogger
 import com.android.systemui.qs.tileimpl.QSTileImpl.DrawableIconWithRes
 import com.android.systemui.res.R
 import com.android.systemui.settings.UserTracker
+import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.util.settings.GlobalSettings
 import com.google.common.truth.Truth.assertThat
 import dagger.Lazy
@@ -54,6 +55,7 @@ import org.mockito.kotlin.verify
 @SmallTest
 class AirplaneModeTileTest : SysuiTestCase() {
 
+    @Mock private lateinit var keyguardStateController: KeyguardStateController
     @Mock private lateinit var mHost: QSHost
     @Mock private lateinit var mMetricsLogger: MetricsLogger
     @Mock private lateinit var mStatusBarStateController: StatusBarStateController
@@ -92,6 +94,7 @@ class AirplaneModeTileTest : SysuiTestCase() {
                 mLazyConnectivityManager,
                 mGlobalSettings,
                 mUserTracker,
+                keyguardStateController,
             )
     }
 
