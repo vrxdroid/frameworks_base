@@ -8418,6 +8418,19 @@ public final class Settings {
 
         // Resurrection Remix 17 (SystemUI port)
         /**
+         * Action to perform when the screen edge is long-swiped. (Default is 0)
+         * @hide
+         */
+        public static final String KEY_EDGE_LONG_SWIPE_ACTION = "key_edge_long_swipe_action";
+
+        /**
+         * Whether to allow one finger quick settings expansion on the side of the statusbar.
+         * 0 = 0ff, 1 = right, 2 = left
+         * @hide
+         */
+        public static final String STATUS_BAR_QUICK_QS_PULLDOWN = "qs_quick_pulldown";
+
+        /**
          * @hide
          */
         public static final String CHARGING_ANIMATION_ENABLED = "charging_animation_enabled";
@@ -16036,6 +16049,18 @@ public final class Settings {
 
         // Resurrection Remix 17 (SystemUI port)
         /**
+         * Whether to show ambient instead of waking for the tap gesture
+         * @hide
+         */
+        public static final String DOZE_TAP_GESTURE_AMBIENT = "doze_tap_gesture_ambient";
+
+        /**
+         * Whether to vibrate for the pickup gesture
+         * @hide
+         */
+        public static final String DOZE_PICK_UP_GESTURE_VIBRATE = "doze_pick_up_gesture_vibrate";
+
+        /**
          * Whether to vibrate for the dt2w gesture
          * @hide
          */
@@ -16169,6 +16194,95 @@ public final class Settings {
          * @hide
          */
         public static final String LOCK_SCREEN_WEATHER_ENABLED = "lockscreen_weather_enabled";
+        /**
+         * Network traffic indicator mode
+         * 0 = Don't show network traffic indicator
+         * 1 = Display up-stream traffic only
+         * 2 = Display down-stream traffic only
+         * 3 = Display both up- and down-stream traffic
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_MODE = "network_traffic_mode";
+        /**
+         * Network traffic indicator position
+         * 0 = Start side
+         * 1 = Center
+         * 2 = End side
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_POSITION = "network_traffic_position";
+        /**
+         * Whether or not to hide the network traffic indicator when there is no activity
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_AUTOHIDE = "network_traffic_autohide";
+        /**
+         * Whether or not to hide network traffic direction arrows
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_HIDE_ARROWS = "network_traffic_hide_arrows";
+        /**
+         * Measurement unit preference for network traffic
+         * 0 = kBit/s
+         * 1 = MBit/s
+         * 2 = kByte/s
+         * 3 = MByte/s
+         * 4 = automatic kByte/s or MByte/s
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_UNITS = "network_traffic_units";
+        /**
+         * How to show measurement units in the network traffic indiciator
+         * 0 = off
+         * 1 = on
+         * 2 = compact
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_SHOW_UNITS = "network_traffic_show_units";
+        /**
+         * Network traffic indicator style
+         * 0 = Classic, 1 = Inline, 2 = Pill, 3 = Dominant, 4 = Meter, 5 = Sparkline,
+         * 6 = Readout, 7 = Ring
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_STYLE = "network_traffic_style";
+        /**
+         * Network traffic arrow icon set, 0 to 7
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_ARROWS = "network_traffic_arrows";
+        /**
+         * Network traffic indicator size in percent, 60 to 160
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_SIZE = "network_traffic_size";
+        /**
+         * Network traffic indicator color
+         * 0 = Status bar, 1 = Accent, 2 = By speed
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_COLOR = "network_traffic_color";
+        /**
+         * Whether the arrow of an idle direction dims
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_LIVE_ARROWS = "network_traffic_live_arrows";
+        /**
+         * Network traffic auto hide threshold in kB/s, 1 to 100
+         * 0 = the default for the chosen units
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_AUTOHIDE_THRESHOLD = "network_traffic_autohide_threshold";
+        /**
+         * Network traffic refresh interval in seconds, 1 to 4
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_REFRESH = "network_traffic_refresh";
+        /**
+         * Whether to show network traffic only on mobile data
+         * @hide
+         */
+        public static final String NETWORK_TRAFFIC_MOBILE_ONLY = "network_traffic_mobile_only";
     }
 
     /**
@@ -24201,6 +24315,17 @@ public final class Settings {
             @Readable
             public static final String WEAR_SATELLITE_MODE_ENABLED = "wear_satellite_mode_enabled";
         }
+
+        // Resurrection Remix 17 (SystemUI port)
+        /**
+         * Whether USB should be disabled.
+         * 0 = Off, never
+         * 1 = Only when the screen is locked
+         * 2 = On, always
+         *
+         * @hide
+         */
+        public static final String TRUST_RESTRICT_USB = "trust_restrict_usb";
     }
 
     /**

@@ -275,4 +275,7 @@ interface IStatusBarService
     void toggleCameraFlash();
 
     void killForegroundApp();
+
+    /** Resurrection Remix additions. */
+    void restartSystemUI();
 }

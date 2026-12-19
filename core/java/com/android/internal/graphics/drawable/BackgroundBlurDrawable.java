@@ -40,10 +40,13 @@ import android.view.ViewRootImpl;
 import android.view.ViewTreeObserver;
 
 import java.util.ArrayList;
+import java.util.Objects;
 
 import com.android.internal.R;
 import com.android.internal.annotations.GuardedBy;
 import com.android.internal.annotations.VisibleForTesting;
+import com.android.internal.util.catalyxx.GlassLook;
+import com.android.internal.util.catalyxx.GlassTilt;
 
 /**
  * A drawable that keeps track of a blur region, pokes a hole under it, and propagates its state
@@ -53,6 +56,17 @@ public final class BackgroundBlurDrawable extends Drawable {
 
     private static final String TAG = BackgroundBlurDrawable.class.getSimpleName();
     private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
+
+    // Sides of the drawable, for setGlassJoinedSides(). They match BlurRegion::kGlassSide* in
+    // SurfaceFlinger.
+    public static final int GLASS_SIDE_LEFT = 1;
+    public static final int GLASS_SIDE_TOP = 1 << 1;
+    public static final int GLASS_SIDE_RIGHT = 1 << 2;
+    public static final int GLASS_SIDE_BOTTOM = 1 << 3;
+    // Sent with the joined sides for setGlassFixedLight(): BlurRegion::kGlassFixedLight
+    private static final int GLASS_FIXED_LIGHT = 1 << 4;
+    // Sent with the joined sides for a look with RR's lens edge: BlurRegion::kGlassLensEdge
+    private static final int GLASS_LENS_EDGE = 1 << 5;
 
     private final Aggregator mAggregator;
     private final RenderNode mRenderNode;
@@ -75,6 +89,12 @@ public final class BackgroundBlurDrawable extends Drawable {
     private float mCornerRadiusBRX;
     private float mCornerRadiusBRY;
     private int mAlpha = 255;
+    private GlassLook mGlassLook;
+    private int mGlassJoinedSides;
+    private boolean mGlassFixedLight;
+    private float mGlassMelt;
+    // Whether GlassTilt was told this glass shows
+    private boolean mShowsGlass;
 
     // Do not update from UiThread. This holds the latest position for this drawable. It is used
     // by the Aggregator from RenderThread to get the final position of the blur region sent to SF
@@ -225,6 +245,71 @@ public final class BackgroundBlurDrawable extends Drawable {
         }
     }
 
+    /**
+     * Draws the blur as Catalyxx glass with {@code look}, or as plain blur when it's null.
+     */
+    public void setGlass(@Nullable GlassLook look) {
+        if (!Objects.equals(mGlassLook, look)) {
+            mGlassLook = look;
+            invalidateSelf();
+            mAggregator.onBlurDrawableUpdated(this);
+        }
+    }
+
+    /**
+     * Sets the sides ({@code GLASS_SIDE_} bits) where this drawable's glass carries on into
+     * another blur drawable of the same window. Those sides get no rim and no shadow, so the
+     * pieces read as one.
+     */
+    public void setGlassJoinedSides(int sides) {
+        if (mGlassJoinedSides != sides) {
+            mGlassJoinedSides = sides;
+            invalidateSelf();
+            mAggregator.onBlurDrawableUpdated(this);
+        }
+    }
+
+    /**
+     * Keeps this drawable's glass in the usual light whatever the phone's tilt. For glass that
+     * shows nearly all the time, such as the navigation bar's: while only such glass shows, the
+     * tilt sensor stays off and SurfaceFlinger doesn't draw the screen again as the light moves.
+     */
+    public void setGlassFixedLight(boolean fixed) {
+        if (mGlassFixedLight != fixed) {
+            mGlassFixedLight = fixed;
+            invalidateSelf();
+            mAggregator.onBlurDrawableUpdated(this);
+        }
+    }
+
+    /**
+     * Melts this drawable's glass into the other glass of the same window, in pixels: pieces start
+     * to reach for each other when they're this close, and a neck joins them from a third of it.
+     * The other pieces needn't melt themselves. 0, as it starts, keeps it to itself.
+     */
+    public void setGlassMelt(float size) {
+        if (mGlassMelt != size) {
+            mGlassMelt = size;
+            invalidateSelf();
+            mAggregator.onBlurDrawableUpdated(this);
+        }
+    }
+
+    /**
+     * Makes this drawable's glass, with no shadow of its own, what {@code other}'s is, with the
+     * same blur: for a bead of glass that only shows where it melts into {@code other}'s, which
+     * is what it looks like there. Returns false if {@code other} isn't glass.
+     */
+    public boolean setGlassLike(@NonNull BackgroundBlurDrawable other) {
+        if (other.mGlassLook == null) {
+            return false;
+        }
+        setGlassFixedLight(other.mGlassFixedLight);
+        setGlass(other.mGlassLook.withoutShadow());
+        setBlurRadius(other.mBlurRadius);
+        return true;
+    }
+
     @Override
     public void setBounds(int left, int top, int right, int bottom) {
         super.setBounds(left, top, right, bottom);
@@ -242,9 +327,10 @@ public final class BackgroundBlurDrawable extends Drawable {
         mTmpRadii[6] = mCornerRadiusBRX;
         mTmpRadii[7] = mCornerRadiusBRY;
         mRectPath.reset();
-        if (getAlpha() == 0 || !isVisible()) {
-            return;
-        }
+        // Kept whatever the alpha and visibility: draw() already skips a hidden or see-through
+        // drawable, and neither setAlpha() nor setVisible() rebuilds the path. A drawable laid out
+        // while hidden or at alpha 0 (as on the lock screen, which fades in) used to keep an empty
+        // path, so it never drew, never got a position and never reached SurfaceFlinger.
         Rect bounds = getBounds();
         mRectPath.addRoundRect(bounds.left, bounds.top, bounds.right, bounds.bottom, mTmpRadii,
                 Path.Direction.CW);
@@ -274,6 +360,10 @@ public final class BackgroundBlurDrawable extends Drawable {
             + "," + mCornerRadiusBRY
             + "}, alpha=" + mAlpha
             + ", visible=" + mVisible
+            + ", glass=" + mGlassLook
+            + ", glassJoinedSides=" + mGlassJoinedSides
+            + ", glassFixedLight=" + mGlassFixedLight
+            + ", glassMelt=" + mGlassMelt
             + "}";
     }
 
@@ -293,6 +383,8 @@ public final class BackgroundBlurDrawable extends Drawable {
         private BlurRegion[] mTmpBlurRegionsForFrame = new BlurRegion[0];
         private boolean mHasUiUpdates;
         private ViewTreeObserver.OnPreDrawListener mOnPreDrawListener;
+        // The context the drawables were made with
+        private Context mContext;
 
         public Aggregator(ViewRootImpl viewRoot) {
             mViewRoot = viewRoot;
@@ -302,6 +394,7 @@ public final class BackgroundBlurDrawable extends Drawable {
          * Creates a blur region with default radius.
          */
         public BackgroundBlurDrawable createBackgroundBlurDrawable(Context context) {
+            mContext = context;
             BackgroundBlurDrawable drawable = new BackgroundBlurDrawable(this);
             drawable.setBlurRadius(context.getResources().getDimensionPixelSize(
                     R.dimen.default_background_blur_radius));
@@ -315,6 +408,18 @@ public final class BackgroundBlurDrawable extends Drawable {
         void onBlurDrawableUpdated(BackgroundBlurDrawable drawable) {
             final boolean shouldBeDrawn =
                     drawable.mAlpha > 0 && drawable.mBlurRadius > 0 && drawable.mVisible;
+            // Catalyxx glass: the light on its rim follows the phone's tilt while it shows, but
+            // for glass that keeps a fixed light
+            final boolean showsGlass = shouldBeDrawn && drawable.mGlassLook != null
+                    && !drawable.mGlassFixedLight;
+            if (showsGlass != drawable.mShowsGlass && mContext != null) {
+                drawable.mShowsGlass = showsGlass;
+                if (showsGlass) {
+                    GlassTilt.onGlassShown(mContext, drawable);
+                } else {
+                    GlassTilt.onGlassHidden(drawable);
+                }
+            }
             final boolean isDrawn = mDrawables.contains(drawable);
             if (shouldBeDrawn) {
                 mHasUiUpdates = true;
@@ -341,7 +446,12 @@ public final class BackgroundBlurDrawable extends Drawable {
                 registerPreDrawListener();
 
                 if (mHasUiUpdates) {
-                    mViewRoot.getView().invalidate();
+                    // Catalyxx: posted for the next frame. A drawable shown while a frame is
+                    // drawn, by a pre-draw listener or as it's drawn, comes too late for the
+                    // listener just registered, and invalidating then asks for no new frame: on
+                    // a still screen nothing sent SurfaceFlinger its blur until something else
+                    // drew the window again
+                    mViewRoot.getView().postInvalidateOnAnimation();
                 }
             }
         }
@@ -507,6 +617,9 @@ public final class BackgroundBlurDrawable extends Drawable {
         public final float cornerRadiusBRY;
         public final float alpha;
         public final Rect rect;
+        public final GlassLook glassLook;
+        public final int glassJoinedSides;
+        public final float glassMelt;
 
         BlurRegion(BackgroundBlurDrawable drawable) {
             alpha = drawable.mAlpha / 255f;
@@ -520,13 +633,19 @@ public final class BackgroundBlurDrawable extends Drawable {
             cornerRadiusBRX = drawable.mCornerRadiusBRX;
             cornerRadiusBRY = drawable.mCornerRadiusBRY;
             rect = drawable.mRect;
+            glassLook = drawable.mGlassLook;
+            // SurfaceFlinger takes the fixed light and the lens edge with the joined sides
+            glassJoinedSides = drawable.mGlassJoinedSides
+                    | (drawable.mGlassFixedLight ? GLASS_FIXED_LIGHT : 0)
+                    | (glassLook != null && glassLook.lensEdge ? GLASS_LENS_EDGE : 0);
+            glassMelt = drawable.mGlassMelt;
         }
 
         /**
          * Serializes this class into a float array that's more JNI friendly.
          */
         float[] toFloatArray() {
-            final float[] floatArray = new float[14];
+            final float[] floatArray = new float[glassLook != null ? 31 : 14];
             floatArray[0] = blurRadius;
             floatArray[1] = alpha;
             floatArray[2] = rect.left;
@@ -541,7 +660,29 @@ public final class BackgroundBlurDrawable extends Drawable {
             floatArray[11] = cornerRadiusBLY;
             floatArray[12] = cornerRadiusBRX;
             floatArray[13] = cornerRadiusBRY;
+            if (glassLook != null) {
+                // Catalyxx glass, which nativeSetBlurRegions reads when it's there
+                floatArray[14] = glassLook.rimWidth;
+                floatArray[15] = glassLook.bend;
+                floatArray[16] = glassLook.frost;
+                floatArray[17] = glassLook.rimLight;
+                floatArray[18] = glassLook.dispersion;
+                floatArray[19] = glassLook.shadow;
+                floatArray[20] = glassJoinedSides;
+                putColor(floatArray, 21, glassLook.tintOverDark);
+                putColor(floatArray, 25, glassLook.tintOverLight);
+                floatArray[29] = glassLook.adaptPoint;
+                floatArray[30] = glassMelt;
+            }
             return floatArray;
+        }
+
+        /** Puts ARGB {@code color} at {@code index} as red, green, blue and alpha from 0 to 1. */
+        private static void putColor(float[] floatArray, int index, int color) {
+            floatArray[index] = Color.red(color) / 255f;
+            floatArray[index + 1] = Color.green(color) / 255f;
+            floatArray[index + 2] = Color.blue(color) / 255f;
+            floatArray[index + 3] = Color.alpha(color) / 255f;
         }
 
         @Override
@@ -558,6 +699,9 @@ public final class BackgroundBlurDrawable extends Drawable {
                     + "," + cornerRadiusBRY
                     + "}, alpha=" + alpha
                     + ", rect=" + rect
+                    + ", glass=" + glassLook
+                    + ", glassJoinedSides=" + glassJoinedSides
+                    + ", glassMelt=" + glassMelt
                     + "}";
         }
     }

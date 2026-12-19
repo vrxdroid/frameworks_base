@@ -16,9 +16,11 @@
 
 package com.android.server.wm;
 
+import static android.os.PowerManager.THERMAL_STATUS_SEVERE;
 import static android.view.CrossWindowBlurListeners.CROSS_WINDOW_BLUR_SUPPORTED;
 
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -30,6 +32,8 @@ import android.os.RemoteException;
 import android.provider.Settings;
 import android.view.ICrossWindowBlurEnabledListener;
 import android.view.TunnelModeEnabledListener;
+
+import com.android.internal.util.catalyxx.GlassSettings;
 
 /**
  * Keeps track of the different factors that determine whether cross-window blur is enabled
@@ -45,6 +49,11 @@ final class BlurController {
     private final Object mLock = new Object();
     private volatile boolean mBlurEnabled;
     private boolean mInPowerSaveMode;
+    // Catalyxx glass with 'Solid in Battery Saver' off keeps blur on in Battery Saver
+    private boolean mGlassKeepsBlurInPowerSave;
+    // RR: the Solid material turns blur off
+    private boolean mGlassSolid;
+    private boolean mDisabledByThermal;
     private boolean mBlurDisabledSetting;
     private boolean mTunnelModeEnabled = false;
 
@@ -89,6 +98,24 @@ final class BlurController {
                 });
         mBlurDisabledSetting = getBlurDisabledSetting();
 
+        final ContentObserver glassObserver = new ContentObserver(null) {
+            @Override
+            public void onChange(boolean selfChange) {
+                super.onChange(selfChange);
+                readGlass(mContext.getContentResolver());
+                updateBlurEnabled();
+            }
+        };
+        GlassSettings.observe(context.getContentResolver(), glassObserver,
+                GlassSettings.MATERIAL, GlassSettings.SOLID_IN_BATTERY_SAVER);
+        readGlass(context.getContentResolver());
+
+        powerManager.addThermalStatusListener((status) -> {
+            mDisabledByThermal = status >= THERMAL_STATUS_SEVERE;
+            updateBlurEnabled();
+        });
+        mDisabledByThermal = powerManager.getCurrentThermalStatus() >= THERMAL_STATUS_SEVERE;
+
         TunnelModeEnabledListener.register(mTunnelModeListener);
 
         updateBlurEnabled();
@@ -109,10 +136,17 @@ final class BlurController {
         return mBlurEnabled;
     }
 
+    private void readGlass(ContentResolver resolver) {
+        mGlassSolid = GlassSettings.isSolid(resolver);
+        mGlassKeepsBlurInPowerSave = GlassSettings.keepsBlurInBatterySaver(resolver);
+    }
+
     private void updateBlurEnabled() {
         synchronized (mLock) {
             final boolean newEnabled = CROSS_WINDOW_BLUR_SUPPORTED && !mBlurDisabledSetting
-                    && !mInPowerSaveMode && !mTunnelModeEnabled;
+                    && !mGlassSolid
+                    && (!mInPowerSaveMode || mGlassKeepsBlurInPowerSave)
+                    && !mTunnelModeEnabled && !mDisabledByThermal;
             if (mBlurEnabled == newEnabled) {
                 return;
             }

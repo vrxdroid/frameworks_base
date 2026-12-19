@@ -97,6 +97,13 @@ public class BatteryStatus {
     }
 
 
+    public BatteryStatus(int status, int level, int plugged, int chargingStatus,
+            int maxChargingWattage, boolean present) {
+        this(status, level, plugged, chargingStatus, maxChargingWattage, present,
+                0f /* maxChargingCurrent */, 0f /* maxChargingVoltage */, 0f /* temperature */,
+                false /* oemChargeStatus */);
+    }
+
     public BatteryStatus(Intent batteryChangedIntent) {
         this(batteryChangedIntent, Optional.empty());
     }

@@ -449,4 +449,7 @@ oneway interface IStatusBar
     void toggleCameraFlash();
 
     void killForegroundApp();
+
+    /** Resurrection Remix additions. */
+    void restartSystemUI();
 }
