@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="weather_condition_clouds">"陰天"</string>
+    <string name="weather_condition_wind">颳風</string>
+    <string name="weather_condition_rain">下雨</string>
+    <string name="weather_condition_clear">晴朗</string>
+    <string name="weather_condition_storm">暴風雨</string>
+    <string name="weather_condition_snow">下雪</string>
+    <string name="weather_condition_mist">有霧</string>
+    <string name="quick_settings_preferred_network_label">偏好網絡</string>
+    <string name="quick_settings_preferred_network_unsupported">不支援</string>
+    <string name="app_volume_panel_title">應用程式音量</string>
+    <string name="app_volume_panel_subtitle_idle">為每個正在播放音訊的應用程式調節音量</string>
+    <string name="app_volume_panel_empty">當前沒有應用程式在播放音訊</string>
+    <string name="app_volume_panel_percent"><xliff:g id="percent" example="50">%d</xliff:g>百分比</string>
+</resources>

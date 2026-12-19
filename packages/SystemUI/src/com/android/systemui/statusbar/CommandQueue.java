@@ -195,9 +195,7 @@ public class CommandQueue extends IStatusBar.Stub implements
     private static final int MSG_END_MOTION_CUES = 89 << MSG_SHIFT;
     private static final int MSG_ON_DISPLAY_INFO_CHANGED = 90 << MSG_SHIFT;
     private static final int MSG_ON_CONFIGURATION_CHANGED = 91 << MSG_SHIFT;
-    private static final int MSG_TOGGLE_CAMERA_FLASH  = 92 << MSG_SHIFT;
-    private static final int MSG_KILL_FOREGROUND_APP = 101 << MSG_SHIFT;
-    private static final int MSG_TOGGLE_SETTINGS_PANEL = 102 << MSG_SHIFT;
+    private static final int MSG_RESTART_SYSTEMUI = 92 << MSG_SHIFT;
 
     public static final int FLAG_EXCLUDE_NONE = 0;
     public static final int FLAG_EXCLUDE_SEARCH_PANEL = 1 << 0;
@@ -284,7 +282,6 @@ public class CommandQueue extends IStatusBar.Stub implements
          * Called to toggle Quick Settings panel.
          */
         default void toggleQuickSettingsPanel() { }
-        default void toggleSettingsPanel() { }
 
         /**
          * Sets the new IME window status.
@@ -566,11 +563,6 @@ public class CommandQueue extends IStatusBar.Stub implements
                 @NonNull INearbyMediaDevicesProvider provider) {}
 
         /**
-         * @see IStatusBar#toggleCameraFlash
-         */
-        default void toggleCameraFlash() { }
-
-        /**
          * @see IStatusBar#showRearDisplayDialog
          */
         default void showRearDisplayDialog(int currentBaseState) {}
@@ -633,7 +625,7 @@ public class CommandQueue extends IStatusBar.Stub implements
          */
         default void onConfigurationChanged() {}
 
-        default void killForegroundApp() { }
+        default void restartSystemUI() {}
     }
 
     @VisibleForTesting
@@ -813,13 +805,6 @@ public class CommandQueue extends IStatusBar.Stub implements
         synchronized (mLock) {
             mHandler.removeMessages(MSG_TOGGLE_NOTIFICATION_PANEL);
             mHandler.obtainMessage(MSG_TOGGLE_NOTIFICATION_PANEL, 0, 0).sendToTarget();
-        }
-    }
-
-    public void toggleSettingsPanel() {
-        synchronized (mLock) {
-            mHandler.removeMessages(MSG_TOGGLE_SETTINGS_PANEL);
-            mHandler.obtainMessage(MSG_TOGGLE_SETTINGS_PANEL, 0, 0).sendToTarget();
         }
     }
 
@@ -1633,18 +1618,10 @@ public class CommandQueue extends IStatusBar.Stub implements
     }
 
     @Override
-    public void toggleCameraFlash() {
+    public void restartSystemUI() {
         synchronized (mLock) {
-            mHandler.removeMessages(MSG_TOGGLE_CAMERA_FLASH);
-            mHandler.sendEmptyMessage(MSG_TOGGLE_CAMERA_FLASH);
-        }
-    }
-
-    @Override
-    public void killForegroundApp() {
-        synchronized (mLock) {
-            mHandler.removeMessages(MSG_KILL_FOREGROUND_APP);
-            mHandler.sendEmptyMessage(MSG_KILL_FOREGROUND_APP);
+            mHandler.removeMessages(MSG_RESTART_SYSTEMUI);
+            mHandler.obtainMessage(MSG_RESTART_SYSTEMUI).sendToTarget();
         }
     }
 
@@ -1707,11 +1684,6 @@ public class CommandQueue extends IStatusBar.Stub implements
                 case MSG_TOGGLE_NOTIFICATION_PANEL:
                     for (Callbacks callback : mCallbacks) {
                         callback.toggleNotificationsPanel();
-                    }
-                    break;
-                case MSG_TOGGLE_SETTINGS_PANEL:
-                    for (int i = 0; i < mCallbacks.size(); i++) {
-                        mCallbacks.get(i).toggleSettingsPanel();
                     }
                     break;
                 case MSG_EXPAND_SETTINGS:
@@ -2227,14 +2199,9 @@ public class CommandQueue extends IStatusBar.Stub implements
                         callback.onConfigurationChanged();
                     }
                     break;
-                case MSG_TOGGLE_CAMERA_FLASH:
+                case MSG_RESTART_SYSTEMUI:
                     for (int i = 0; i < mCallbacks.size(); i++) {
-                        mCallbacks.get(i).toggleCameraFlash();
-                    }
-                    break;
-                case MSG_KILL_FOREGROUND_APP:
-                    for (int i = 0; i < mCallbacks.size(); i++) {
-                        mCallbacks.get(i).killForegroundApp();
+                        mCallbacks.get(i).restartSystemUI();
                     }
                     break;
             }

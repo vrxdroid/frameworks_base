@@ -1,0 +1,353 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="rr_power_tile_on">"ເປີດ"</string>
+    <string name="rr_power_tile_off">"ປິດ"</string>
+    <string name="global_action_restart_title">"ຣີສະຕາດ"</string>
+    <string name="volume_ringer_alarms_only">"ໂມງປຸກ"</string>
+    <string name="tristate_flashlight_on">"ເປີດແຟລັດ"</string>
+    <string name="tristate_flashlight_off">"ໄຟສາຍປິດຢູ່"</string>
+    <string name="tristate_rotation_auto">"ໝຸນ​ອັດ​ຕະ​ໂນ​ມັດ"</string>
+    <string name="quick_launch_camera">"ກ້ອງ"</string>
+    <string name="quick_launch_flashlight">"​ໄຟ​ສາຍ"</string>
+    <string name="quick_launch_timer">ໂມງນັບຖອຍຫຼັງ</string>
+    <string name="now_bar_turn_off">"ປິດ"</string>
+    <string name="usb_mode_file_transfer">"ການໂອນໄຟລ໌"</string>
+    <string name="usb_mode_tethering">"ການປ່ອຍສັນຍານຜ່ານ USB"</string>
+    <string name="usb_island_dismiss">"ປິດໄວ້"</string>
+    <string name="usb_mode_short_files">"ໄຟລ໌"</string>
+    <string name="usb_mode_short_tethering">"ການປ່ອຍສັນຍານ"</string>
+    <string name="usb_mode_short_photos">"ຮູບພາບ"</string>
+    <string name="usb_mode_short_webcam">"ເວັບແຄມ"</string>
+    <string name="charging_vfx_night_mode">ໂໝດກາງຄືນ</string>
+    <string name="qs_media_tile_label">"ມີເດຍ"</string>
+    <string name="qs_volume_tile_label">"ລະດັບສຽງ"</string>
+    <string name="qs_custom_volume_sound">"ສຽງ"</string>
+    <string name="qs_custom_volume_alarm">"ໂມງປຸກ"</string>
+    <string name="qs_custom_volume_on">"ເປີດ"</string>
+    <string name="qs_custom_auto">"ອັດຕະໂນມັດ"</string>
+    <string name="qs_custom_circle">"ວົງມົນ"</string>
+    <string name="qs_custom_color_blue">"ສີຟ້າ"</string>
+    <string name="qs_custom_color_green">"ສີຂຽວ"</string>
+    <string name="qs_custom_color_teal">"ສີຟ້າອົມຂຽວ"</string>
+    <string name="qs_custom_color_violet">"ສີມ່ວງ"</string>
+    <string name="qs_custom_color_white">"ຂາວ"</string>
+    <string name="qs_custom_default">"ຄ່າເລີ່ມຕົ້ນ"</string>
+    <string name="qs_custom_done">"ແລ້ວໆ"</string>
+    <string name="qs_custom_fill_outline">"ເສັ້ນຂອບ"</string>
+    <string name="qs_custom_font">"ສົ່ງຂໍ້ຄວາມ"</string>
+    <string name="qs_custom_media_buttons">"ປຸ່ມ"</string>
+    <string name="qs_custom_media_small">"ນ້ອຍ"</string>
+    <string name="qs_custom_media_square">"ສີ່ຫຼ່ຽມຈະຕຸລັດ"</string>
+    <string name="qs_custom_none">"ບໍ່ມີ"</string>
+    <string name="qs_custom_off">"ປິດ"</string>
+    <string name="qs_custom_resize">"ປ່ຽນຂະໜາດ"</string>
+    <string name="qs_custom_size">"ຂະໜາດ"</string>
+    <string name="qs_custom_tab_color">"ສີ"</string>
+    <string name="qs_custom_tab_layout">"ໂຄງຮ່າງ"</string>
+    <string name="qs_custom_tab_theme">"ຮູບແບບສີສັນ"</string>
+    <string name="qs_custom_theme">"ຮູບແບບສີສັນ"</string>
+    <string name="qs_custom_tile_icon">"ໄອຄອນ"</string>
+    <string name="qs_custom_tile_width">"ກວ້າງ"</string>
+    <string name="qs_custom_title">"ປັບແຕ່ງ"</string>
+    <string name="rr_power_title">ພະລັງງານ</string>
+    <string name="rr_power_status">ຂຶ້ນ %1$s · ແບັດເຕີຣີ %2$s</string>
+    <string name="rr_power_status_uptime">ຂຶ້ນ %1$s</string>
+    <string name="rr_power_back">ກັບໄປເມນູເປີດປິດ</string>
+    <string name="rr_shutdown_back_soon">Resurrected Remix ຈະກັບມາທັນທີ</string>
+    <string name="global_action_restart_subtitle">ເລືອກວິທີເລີ່ມໂທລະສັບອີກຄັ້ງ</string>
+    <string name="global_action_restart_system_summary">ເລີ່ມ Android ໃໝ່. ກົດຄ້າງເພື່ອເຂົ້າໂໝດປອດໄພ</string>
+    <string name="global_action_restart_recovery_summary">ຕິດຕັ້ງອັບເດດ, sideload ຫຼື ລຶບຂໍ້ມູນ</string>
+    <string name="global_action_restart_bootloader_summary">Fastboot, ສຳລັບ flash ໄອມເມຈ boot</string>
+    <string name="global_action_restart_fastboot_summary">Userspace fastboot, ສຳລັບພາທິຊັນລະບົບ</string>
+    <string name="global_action_restart_download_summary">ໂໝດດາວໂຫຼດ, ສຳລັບເຄື່ອງມື flash ຂອງຜູ້ຜະລິດ</string>
+    <string name="volume_ringer_priority_only">ລຳດັບຄວາມສຳຄັນ</string>
+    <string name="volume_ringer_dnd">ຫ້າມລົບກວນ</string>
+    <string name="tristate_flashlight_blink">ໄຟສາຍກະພິບ</string>
+    <string name="tristate_brightness_bright">ຄວາມສະຫວ່າງສູງສຸດ</string>
+    <string name="tristate_brightness_dark">ຄວາມສະຫວ່າງຕ່ຳສຸດ</string>
+    <string name="tristate_brightness_auto">ຄວາມສະຫວ່າງອັດຕະໂນມັດ</string>
+    <string name="tristate_rotation_0">ແນວຕັ້ງ</string>
+    <string name="tristate_rotation_90">ແນວນອນ (90°)</string>
+    <string name="tristate_rotation_270">ແນວນອນ (270°)</string>
+    <string name="tristate_app_launch">ກຳລັງເປີດແອັບ</string>
+    <string name="face_unlock_recognizing">ກຳລັງຈຳແນກໃບໜ້າ...</string>
+    <string name="screen_on_time_label">SOT <xliff:g id="duration" example="5 hr 12 min">%1$s</xliff:g></string>
+    <string name="quick_launch_video">ວິດີໂອ</string>
+    <string name="quick_launch_qr">ສະແກນ QR</string>
+    <string name="now_bar_charging">ກຳລັງສາກ · <xliff:g id="level" example="74">%1$d</xliff:g>%%</string>
+    <string name="now_bar_full_in">ເຕັມໃນ <xliff:g id="duration" example="22 min">%1$s</xliff:g></string>
+    <string name="now_bar_charged">ສາກເຕັມແລ້ວ</string>
+    <string name="now_bar_flashlight_on">ເປີດໄຟສາຍແລ້ວ</string>
+    <string name="now_bar_buds">ຫູຟັງ</string>
+    <string name="now_bar_buds_case">ກ່ອງ <xliff:g id="level" example="61">%1$d</xliff:g></string>
+    <string name="now_bar_play">ຫຼິ້ນ</string>
+    <string name="now_bar_pause">ຢຸດຊົ່ວຄາວ</string>
+    <string name="now_bar_previous">ກ່ອນໜ້າ</string>
+    <string name="now_bar_next">ຖັດໄປ</string>
+    <string name="now_bar_hide">ເຊື່ອງຈົນກວ່າຈະຈົບ</string>
+    <string name="now_bar_settings">ການຕັ້ງຄ່າ Now Bar</string>
+    <string name="now_bar_pin">ປັກໝຸດໄວ້ໃນໜ້າຈໍສະເໝີ</string>
+    <string name="stage_battery_description">ແບັດເຕີຣີ <xliff:g id="percent" example="74">%1$d</xliff:g> ເປີເຊັນ</string>
+    <string name="stage_alarm_description">ປຸກຄັ້ງຕໍ່ໄປ <xliff:g id="time" example="Tue 6:30">%1$s</xliff:g></string>
+    <string name="flatline_playing">ກຳລັງຫຼິ້ນ</string>
+    <string name="flatline_call">ສາຍເຂົ້າ</string>
+    <string name="flatline_vitals">ສຸຂະພາບ</string>
+    <string name="flatline_vitals_preview">74% · ປຸກ 6:30</string>
+    <string name="flatline_alarm">ປຸກ <xliff:g id="time" example="6:30">%1$s</xliff:g></string>
+    <string name="now_bar_unpin">ຖອນປັກໝຸດອອກຈາກໜ້າຈໍສະເໝີ</string>
+    <string name="now_bar_open">ເປີດ</string>
+    <string name="now_bar_output">ຜົນອອກ</string>
+    <string name="now_bar_close">ປິດ</string>
+    <string name="now_bar_minutes_left">ເຫຼືອ <xliff:g id="minutes" example="4">%1$d</xliff:g> ນາທີ</string>
+    <string name="now_bar_minutes"><xliff:g id="minutes" example="12">%1$d</xliff:g> ນາທີ</string>
+    <string name="now_bar_versus"><xliff:g id="team" example="Lakers">%1$s</xliff:g> ປຽບທຽບກັບ <xliff:g id="team" example="Celtics">%2$s</xliff:g></string>
+    <string name="charge_report_channel">ລາຍງານການສາກ</string>
+    <string name="charge_report_title">ລາຍງານການສາກ</string>
+    <string name="charge_report_summary">+<xliff:g id="added" example="62">%1$d</xliff:g>%% ໃນ <xliff:g id="time" example="31 min">%2$s</xliff:g> · ສູງສຸດ <xliff:g id="watts" example="55.0">%3$s</xliff:g> W · ສູງສຸດ <xliff:g id="temp" example="38">%4$s</xliff:g> °C</string>
+    <string name="charge_report_details"><xliff:g id="charger" example="Wired">%1$s</xliff:g> · <xliff:g id="from" example="12">%2$d</xliff:g>%% ຫາ <xliff:g id="to" example="74">%3$d</xliff:g>%% · ສະເລ່ຍ <xliff:g id="watts" example="41.3">%4$s</xliff:g> W</string>
+    <string name="charge_report_wired">ສາຍ</string>
+    <string name="charge_report_wireless">ໄຮ້ສາຍ</string>
+    <string name="charge_report_dock">ດັອກ</string>
+    <string name="usb_mode_picker_title">ເລືອກໂໝດ USB</string>
+    <string name="usb_mode_photo_transfer">ໂອນຮູບ ແລະ ວິດີໂອ</string>
+    <string name="usb_mode_webcam">ກ້ອງເວັບ USB</string>
+    <string name="usb_mode_charging_only">ສາກໄຟເທົ່ານັ້ນ</string>
+    <string name="usb_charging_status">ການສາກ USB ເປີດຢູ່</string>
+    <string name="usb_island_title">ເຊື່ອມຕໍ່ USB ແລ້ວ</string>
+    <string name="usb_island_settings">ການຕັ້ງຄ່າ USB</string>
+    <string name="usb_mode_short_charge">ສາກ</string>
+    <string name="keyguard_indication_dash_charging_time"><xliff:g id="percentage">%2$s</xliff:g> • ການສາກ Dash (<xliff:g id="charging_time_left" example="4 hours and 2 minutes">%1$s</xliff:g> ຈົນເຕັມ)</string>
+    <string name="keyguard_plugged_in_dash_charging"><xliff:g id="percentage">%s</xliff:g> • ການສາກ Dash</string>
+    <string name="keyguard_indication_warp_charging_time"><xliff:g id="percentage">%2$s</xliff:g> • ການສາກ Warp (<xliff:g id="charging_time_left" example="4 hours and 2 minutes">%1$s</xliff:g> ຈົນເຕັມ)</string>
+    <string name="keyguard_plugged_in_warp_charging"><xliff:g id="percentage">%s</xliff:g> • ການສາກ Warp</string>
+    <string name="keyguard_indication_vooc_charging_time"><xliff:g id="percentage">%2$s</xliff:g> • ການສາກ VOOC (<xliff:g id="charging_time_left" example="4 hours and 2 minutes">%1$s</xliff:g> ຈົນເຕັມ)</string>
+    <string name="keyguard_plugged_in_vooc_charging"><xliff:g id="percentage">%s</xliff:g> • ການສາກ VOOC</string>
+    <string name="keyguard_indication_turbo_power_time"><xliff:g id="percentage">%2$s</xliff:g> • ການສາກ Turbo (<xliff:g id="charging_time_left" example="4 hours and 2 minutes">%1$s</xliff:g> ຈົນເຕັມ)</string>
+    <string name="keyguard_plugged_in_turbo_charging"><xliff:g id="percentage">%s</xliff:g> • ການສາກ Turbo</string>
+    <string name="charging_vfx_long_press_to_speed">ກົດຄ້າງເພື່ອເພີ່ມຄວາມໄວ</string>
+    <string name="charging_vfx_source_wireless">ໄຮ້ສາຍ</string>
+    <string name="charging_vfx_source_dock">ດັອກ</string>
+    <string name="charging_vfx_time_to_full">ເຕັມໃນ <xliff:g id="time" example="25 min">%s</xliff:g></string>
+    <string name="qs_media_tile_idle">ບໍ່ມີສິ່ງທີ່ກຳລັງຫຼິ້ນ</string>
+    <string name="qs_volume_tile_muted">ປິດສຽງ</string>
+    <string name="qs_custom_volume_half">ເຄິ່ງໜຶ່ງ</string>
+    <string name="qs_custom_volume_slider">ແຖບເລື່ອນ</string>
+    <string name="qs_custom_volume_fill">ເຕັມ</string>
+    <string name="qs_custom_volume_stack">ຊ້ອນກັນ</string>
+    <string name="qs_custom_volume_ring">ສຽງຣິງ</string>
+    <string name="qs_custom_volume_call">ສາຍ</string>
+    <string name="qs_custom_volume_show_all">ຊື່ ແລະ ເປີເຊັນ</string>
+    <string name="qs_custom_volume_show_percent">ເປີເຊັນ</string>
+    <string name="qs_custom_volume_show_icon">ສະເພາະໄອຄອນ</string>
+    <string name="qs_custom_volume_tap">ແຕະທີ່ໄອຄອນ</string>
+    <string name="qs_custom_volume_mute">ປິດສຽງ</string>
+    <string name="qs_custom_volume_panel">ແຜງປັບສຽງ</string>
+    <string name="qs_custom_volume_ticks">ຂີດໝາຍຕອນລາກ</string>
+    <string name="qs_custom_accent">ສີເນັ້ນ</string>
+    <string name="qs_custom_add_tile">ເພີ່ມແຜ່ນ</string>
+    <string name="qs_custom_all_added">ທຸກແຜ່ນຢູ່ໃນແຜງແລ້ວ</string>
+    <string name="qs_custom_all_icons">ທຸກໄອຄອນ</string>
+    <string name="qs_custom_all_long">ທຸກອັນຍາວ</string>
+    <string name="qs_custom_backing">ພື້ນຫຼັງໄອຄອນ</string>
+    <string name="qs_custom_blob">ກ້ອນມົນ</string>
+    <string name="qs_custom_code_applied">ນຳໃຊ້ຮູບແບບສີສັນແລ້ວ</string>
+    <string name="qs_custom_code_bad">ບໍ່ມີລະຫັດຮູບແບບສີສັນໃຫ້ວາງ</string>
+    <string name="qs_custom_code_copied">ສຳເນົາລະຫັດຮູບແບບສີສັນແລ້ວ</string>
+    <string name="qs_custom_color_amber">ອຳພັນ</string>
+    <string name="qs_custom_color_rose">ກຸຫຼາບ</string>
+    <string name="qs_custom_columns">ຖັນ</string>
+    <string name="qs_custom_copy_code">ສຳເນົາລະຫັດ</string>
+    <string name="qs_custom_corners">ມຸມ</string>
+    <string name="qs_custom_depth">ຄວາມເລິກ</string>
+    <string name="qs_custom_depth_flat">ແບນ</string>
+    <string name="qs_custom_depth_raised">ຍົກຂຶ້ນ</string>
+    <string name="qs_custom_drop_remove">ວາງທີ່ນີ້ເພື່ອລຶບອອກ</string>
+    <string name="qs_custom_fill_clear">ລ້າງ</string>
+    <string name="qs_custom_fill_dark">ມືດ</string>
+    <string name="qs_custom_fill_gradient">ໄລ່ລະດັບສີ</string>
+    <string name="qs_custom_fill_icon">ສະເພາະໄອຄອນ</string>
+    <string name="qs_custom_fill_solid">ທຶບ</string>
+    <string name="qs_custom_fill_surface">ພື້ນຜິວ</string>
+    <string name="qs_custom_fill_tint">ສີປະສົມ</string>
+    <string name="qs_custom_font_caps">ຕົວພິມໃຫຍ່</string>
+    <string name="qs_custom_font_mono">Mono</string>
+    <string name="qs_custom_font_sans">Sans</string>
+    <string name="qs_custom_glow">ເຮືອງແສງເມື່ອເປີດ</string>
+    <string name="qs_custom_hide">ເຊື່ອງ</string>
+    <string name="qs_custom_hint">ແຕະແຜ່ນເພື່ອເບິ່ງຕົວເລືອກ · ກົດຄ້າງເພື່ອຍ້າຍ · ລາກມຸມເພື່ອປັບຂະໜາດ</string>
+    <string name="qs_custom_icon_size">ຂະໜາດໄອຄອນ</string>
+    <string name="qs_custom_label">ປ້າຍຊື່</string>
+    <string name="qs_custom_label_inside">ພາຍໃນ</string>
+    <string name="qs_custom_label_under">ດ້ານລຸ່ມ</string>
+    <string name="qs_custom_look">ຮູບແບບ</string>
+    <string name="qs_custom_media_art">ຮູບປົກ</string>
+    <string name="qs_custom_media_blocks">ບລັອກ</string>
+    <string name="qs_custom_media_cover">ປົກ</string>
+    <string name="qs_custom_media_full">ເຕັມ</string>
+    <string name="qs_custom_media_glow">ແສງເຮືອງ</string>
+    <string name="qs_custom_media_line">ເສັ້ນ</string>
+    <string name="qs_custom_media_look">ຮູບແບບ</string>
+    <string name="qs_custom_media_place">ຕຳແໜ່ງ</string>
+    <string name="qs_custom_media_place_above">ເໜືອແຜ່ນ</string>
+    <string name="qs_custom_media_place_below">ຕ່ຳກວ່າແຜ່ນ</string>
+    <string name="qs_custom_media_place_grid">ພ້ອມກັບແຜ່ນ</string>
+    <string name="qs_custom_media_play">ສະເພາະການຫຼິ້ນ</string>
+    <string name="qs_custom_media_progress">ຄວາມຄືບໜ້າ</string>
+    <string name="qs_custom_media_tall">ສູງ</string>
+    <string name="qs_custom_media_trio">ກ່ອນໜ້າ, ຫຼິ້ນ, ຖັດໄປ</string>
+    <string name="qs_custom_media_wave">ຄື້ນ</string>
+    <string name="qs_custom_media_wide">ກວ້າງ</string>
+    <string name="qs_custom_mix_footer">ປຸ່ມທາງລຸ່ມ</string>
+    <string name="qs_custom_mix_media">ຕົວຫຼິ້ນມີເດຍ</string>
+    <string name="qs_custom_mix_paint">ສີແຜ່ນ</string>
+    <string name="qs_custom_mix_shape">ຮູບຮ່າງແຜ່ນ</string>
+    <string name="qs_custom_mix_slider">ແຖບເລື່ອນ</string>
+    <string name="qs_custom_mixed">ປະສົມ</string>
+    <string name="qs_custom_my_theme_name">ຮູບແບບຂອງຂ້ອຍ %1$d</string>
+    <string name="qs_custom_my_themes">ຮູບແບບຂອງຂ້ອຍ (ກົດຄ້າງເພື່ອລຶບ)</string>
+    <string name="qs_custom_off_fill">ແຜ່ນປິດ</string>
+    <string name="qs_custom_on_fill">ແຜ່ນເປີດ</string>
+    <string name="qs_custom_paste_code">ວາງລະຫັດ</string>
+    <string name="qs_custom_pill">ແຖບ</string>
+    <string name="qs_custom_reset">ຣີເຊັດຮູບແບບນີ້</string>
+    <string name="qs_custom_reset_tiles">ຣີເຊັດແຜ່ນ</string>
+    <string name="qs_custom_rounded">ໂຄ້ງມົນ</string>
+    <string name="qs_custom_rows">ແຖວຕໍ່ໜ້າ</string>
+    <string name="qs_custom_same_as_panel">ເໝືອນແຜງ</string>
+    <string name="qs_custom_save">ບັນທຶກເປັນຮູບແບບຂອງຂ້ອຍ</string>
+    <string name="qs_custom_scroll">ເລື່ອນແທນການປ່ຽນໜ້າ</string>
+    <string name="qs_custom_second_line">ແຖວທີສອງ</string>
+    <string name="qs_custom_show">ສະແດງ</string>
+    <string name="qs_custom_sizes">ຂະໜາດແຜ່ນ</string>
+    <string name="qs_custom_slider_by_player">ຢູ່ກັບຕົວຫຼິ້ນ</string>
+    <string name="qs_custom_slider_look">ຮູບແບບ</string>
+    <string name="qs_custom_slider_place">ຕຳແໜ່ງ</string>
+    <string name="qs_custom_slider_top">ດ້ານເທິງ</string>
+    <string name="qs_custom_slider_under">ໃຕ້ແຜ່ນ</string>
+    <string name="qs_custom_spacing">ໄລຍະຫ່າງ</string>
+    <string name="qs_custom_start_from">ເລີ່ມຈາກ</string>
+    <string name="qs_custom_tab_add">ເພີ່ມ</string>
+    <string name="qs_custom_tab_mix">ປະສົມ</string>
+    <string name="qs_custom_tab_slider">ແຖບເລື່ອນ</string>
+    <string name="qs_custom_tab_tiles">ແຜ່ນ</string>
+    <string name="qs_custom_theme_blueprint">Blueprint</string>
+    <string name="qs_custom_theme_cards">ກາດ</string>
+    <string name="qs_custom_theme_circles">ວົງມົນ</string>
+    <string name="qs_custom_theme_classic">ຄລາສສິກ</string>
+    <string name="qs_custom_theme_compact">ກະທັດຮັດ</string>
+    <string name="qs_custom_theme_duo">Duo</string>
+    <string name="qs_custom_theme_glass">ແກ້ວ</string>
+    <string name="qs_custom_theme_neon">ນີອອນ</string>
+    <string name="qs_custom_theme_remix">Remix</string>
+    <string name="qs_custom_theme_shapes">ຮູບຊົງ</string>
+    <string name="qs_custom_theme_soft">ນຸ່ມ</string>
+    <string name="qs_custom_theme_stock">ມາດຕະຖານ</string>
+    <string name="qs_custom_tile_color">ສີເມື່ອເປີດ</string>
+    <string name="qs_custom_tile_height">ຄວາມສູງ</string>
+    <string name="qs_custom_tile_height_dp">ຄວາມສູງແຜ່ນ</string>
+    <string name="qs_look_label">ຮູບແບບ</string>
+    <string name="qs_look_none">ແຕະເພື່ອເບິ່ງຮູບແບບຖັດໄປ</string>
+    <string name="quick_settings_clear_voice_label">ລຶບສຽງລົບກວນ</string>
+    <string name="accessibility_quick_settings_clear_voice_on">ເປີດລຶບສຽງລົບກວນແລ້ວ.</string>
+    <string name="accessibility_quick_settings_clear_voice_off">ປິດລຶບສຽງລົບກວນແລ້ວ.</string>
+    <string name="rr_shortcut_calculator">"ຈັກຄິດໄລ່"</string>
+    <string name="rr_shortcut_timer">ໂມງນັບຖອຍຫຼັງ</string>
+    <string name="rr_shortcut_recorder">ເຄື່ອງບັນທຶກສຽງ</string>
+    <string name="rr_shortcut_note">ບັນທຶກໃໝ່</string>
+    <string name="now_bar_until">ຈົນຮອດ <xliff:g id="time" example="7:00 AM">%1$s</xliff:g></string>
+    <string name="now_bar_battery_charging">"ກຳລັງສາກໄຟ"</string>
+    <string name="now_bar_full_at">ເຕັມທີ່ <xliff:g id="time" example="6:05 PM">%1$s</xliff:g></string>
+    <string name="rr_charging_anim_normal">"ກຳລັງສາກໄຟ"</string>
+    <string name="rr_charging_anim_fast">"ກຳລັງສາກໄວ"</string>
+    <string name="rr_charging_anim_super">ສາກໄວຫຼາຍ</string>
+    <string name="weather_temp_in_words"><xliff:g id="temperature" example="Sixty-One">%1$s</xliff:g> ອົງສາ</string>
+    <string name="clock_info_today">"ມື້ນີ້"</string>
+    <plurals name="clock_info_days_left">
+        <item quantity="other">ເຫຼືອ <xliff:g id="days" example="12">%1$d</xliff:g> ມື້</item>
+    </plurals>
+    <plurals name="clock_info_days_ago">
+        <item quantity="other"><xliff:g id="days" example="3">%1$d</xliff:g> ມື້ກ່ອນ</item>
+    </plurals>
+    <string name="now_bar_goal">ເປົ້າໝາຍ</string>
+    <string name="now_bar_full_time">ເວລາເຕັມ</string>
+    <string name="now_bar_final">ສຸດທ້າຍ</string>
+    <string name="now_bar_wins"><xliff:g id="team" example="MEX">%1$s</xliff:g> ຊະນະ</string>
+    <string name="now_bar_draw">ເສມີ</string>
+    <string name="now_bar_scores_channel">ຄະແນນສົດ</string>
+    <string name="now_bar_touchdown">ທັດດາວ</string>
+    <string name="now_bar_field_goal">ເຕະເປົ້າ</string>
+    <plurals name="now_bar_runs">
+        <item quantity="other"><xliff:g id="runs" example="2">%1$d</xliff:g> ແລ່ນ</item>
+    </plurals>
+    <string name="qs_brightness_tile_label">"ຄວາມສະຫວ່າງ"</string>
+    <string name="qs_brightness_tile_auto">"ອັດຕະໂນມັດ"</string>
+    <string name="qs_brightness_tile_manual">"ຕັ້ງຄ່າເອງ"</string>
+    <string name="qs_sound_tile_label">ໂໝດສຽງ</string>
+    <string name="qs_sound_tile_ring">ສຽງຣິງ</string>
+    <string name="qs_sound_tile_vibrate">"ສັ່ນເຕືອນ"</string>
+    <string name="qs_sound_tile_silent">"ປິດສຽງ"</string>
+    <string name="qs_network_tile_label">"ເຄືອຂ່າຍ"</string>
+    <string name="qs_focus_tile_label">ໂຟກັສ</string>
+    <string name="qs_workbench_tile_label">ພື້ນທີ່ເຮັດວຽກ</string>
+    <string name="qs_usb_tile_label">ການເຂົ້າເຖິງ USB</string>
+    <string name="qs_usb_tile_always">"ທຸກເທື່ອ"</string>
+    <string name="qs_usb_tile_unlocked">ເມື່ອປົດລັອກ</string>
+    <string name="qs_usb_tile_blocked">"ບລັອກແລ້ວ"</string>
+    <string name="qs_custom_corner_round">ມົນ</string>
+    <string name="qs_custom_corner_sharp">ຄົມ</string>
+    <string name="qs_custom_corner_smooth">ລຽບ</string>
+    <string name="qs_custom_corner_style">ຮູບແບບມຸມ</string>
+    <string name="qs_custom_free_placement">ຈັດວາງອິດສະຫຼະ</string>
+    <string name="qs_custom_group_apps">"ທາງລັດແອັບ"</string>
+    <string name="qs_custom_group_connection">ສະຖານະການເຊື່ອມຕໍ່</string>
+    <string name="qs_custom_group_display">ການສະແດງຜົນ ແລະຄວາມສະຫວ່າງ</string>
+    <string name="qs_custom_group_modules">ໂມດູນ</string>
+    <string name="qs_custom_group_permissions">"ການອະນຸຍາດ"</string>
+    <string name="qs_custom_group_tools">"ເຄື່ອງມື"</string>
+    <string name="qs_custom_network_chips">ປຸ່ມສະຫຼັບ ຕາມລຳດັບທີ່ທ່ານແຕະ</string>
+    <string name="qs_custom_preset_origin">Origin</string>
+    <string name="qs_custom_presets">ການຕັ້ງຄ່າລ່ວງໜ້າ</string>
+    <string name="qs_custom_search">ຄົ້ນຫາແຜ່ນ</string>
+    <string name="qs_custom_search_clear">"ລຶບ​ການ​ຊອກ​ຫາ"</string>
+    <string name="qs_custom_search_none">ບໍ່ມີແຜ່ນທີ່ກົງກັນ</string>
+    <string name="qs_custom_sliders_layout">"ໂຄງຮ່າງ"</string>
+    <string name="qs_custom_sliders_pair">A · ຄູ່ດ້ານຂ້າງ</string>
+    <string name="qs_custom_sliders_split">B · ແຖວແບ່ງ</string>
+    <string name="qs_custom_sliders_rails">C · ຮາງ</string>
+    <string name="qs_custom_sliders_corner">D · ມຸມ</string>
+    <string name="qs_custom_sliders_percent">ເປີເຊັນ</string>
+    <string name="qs_custom_sliders_always">"ທຸກເທື່ອ"</string>
+    <string name="qs_custom_sliders_dragging">ຂະນະລາກ</string>
+    <string name="qs_custom_sliders_sound">ປຸ່ມສະຫຼັບໂໝດສຽງ</string>
+    <string name="qs_custom_sliders_bar">ແຖບຄວາມສະຫວ່າງ</string>
+    <string name="qs_custom_slider_follow">ຕາມຮູບແບບສີສັນ</string>
+    <string name="qs_custom_slider_solid">ທຶບ</string>
+    <string name="qs_custom_slider_knob">ປຸ່ມຈັບ</string>
+    <string name="qs_custom_slider_liquid">ແບບນ້ຳ</string>
+    <string name="qs_custom_theme_origin">Origin</string>
+    <string name="quick_settings_screenshot_label">"ຮູບໜ້າຈໍ"</string>
+    <string name="rr_island_details">ສະແດງລາຍລະອຽດ</string>
+    <string name="rr_island_open">"ເປີດແອັບ"</string>
+    <string name="rr_island_hide">"ປິດໄວ້"</string>
+    <string name="rr_island_swap">ສະຫຼັບກັບເກາະ</string>
+    <string name="rr_island_minimize">"ຫຍໍ້ລົງ"</string>
+    <string name="rr_island_expand">"ຂະຫຍາຍ"</string>
+    <string name="rr_island_new"><xliff:g id="count" example="2">%1$d</xliff:g> ໃໝ່</string>
+    <string name="rr_island_reply">"ຕອບກັບ"</string>
+    <string name="rr_island_torch_hint">ລາກເພື່ອຕັ້ງຄວາມແຮງ</string>
+    <string name="rr_island_position"><xliff:g id="elapsed" example="1:12">%1$s</xliff:g> ຈາກ <xliff:g id="total" example="4:18">%2$s</xliff:g></string>
+    <string name="rr_island_silent">"ປິດສຽງ"</string>
+    <string name="rr_workbench_app">"ແອັບ"</string>
+    <string name="rr_workbench_window"><xliff:g id="app" example="Photos">%1$s</xliff:g>, ໜ້າຈໍນ້ອຍ <xliff:g id="slot" example="1">%2$d</xliff:g></string>
+    <string name="rr_workbench_swap">ສະຫຼັບ</string>
+    <string name="rr_workbench_remove">ລຶບ</string>
+    <string name="rr_workbench_pin">"ປັກໝຸດ"</string>
+    <string name="rr_workbench_unpin">ຖອນປັກໝຸດ</string>
+    <string name="rr_workbench_close">ປິດ</string>
+    <string name="rr_workbench_add">ເພີ່ມແອັບ</string>
+    <string name="rr_workbench_strip_top">ຍ້າຍແຖບໄປດ້ານເທິງ</string>
+    <string name="rr_workbench_strip_left">ຍ້າຍແຖບໄປດ້ານຊ້າຍ</string>
+    <string name="rr_workbench_exit">ປິດພື້ນທີ່ເຮັດວຽກ</string>
+    <string name="accessibility_smartspace_previous_page">ໜ້າກ່ອນ</string>
+    <string name="accessibility_smartspace_next_page">ໜ້າຖັດໄປ</string>
+</resources>

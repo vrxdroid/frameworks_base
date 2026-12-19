@@ -286,7 +286,7 @@ public class ScrollCaptureController {
             }
             mEventLogger.log(ScreenshotEvent.SCREENSHOT_LONG_SCREENSHOT_STARTED, 0, mWindowOwner);
             requestNextTile(0);
-        } catch (InterruptedException | ExecutionException | CancellationException e) {
+        } catch (InterruptedException | ExecutionException e) {
             // Failure to start, propagate to caller
             Log.e(TAG, "session start failed!");
             if (mCaptureCompleter != null) {
@@ -304,11 +304,10 @@ public class ScrollCaptureController {
             Log.d(TAG, "requestNextTile: CANCELLED");
             return;
         }
-        ListenableFuture<CaptureResult> tileFuture = mSession.requestTile(topPx);
-        mTileFuture = tileFuture;
-        tileFuture.addListener(() -> {
+        mTileFuture = mSession.requestTile(topPx);
+        mTileFuture.addListener(() -> {
             try {
-                onCaptureResult(tileFuture.get());
+                onCaptureResult(mTileFuture.get());
             } catch (CancellationException e) {
                 Log.e(TAG, "requestTile cancelled");
             } catch (InterruptedException | ExecutionException e) {
@@ -317,7 +316,7 @@ public class ScrollCaptureController {
                     mCaptureCompleter.setException(e);
                 }
             }
-        }, mContext.getMainExecutor());
+        }, mBgExecutor);
     }
 
     private void onCaptureResult(CaptureResult result) {

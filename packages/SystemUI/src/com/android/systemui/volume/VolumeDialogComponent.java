@@ -108,16 +108,15 @@ public class VolumeDialogComponent implements VolumeComponent, TunerService.Tuna
                     }
                     mDialog = dialog;
                     mDialog.init(LayoutParams.TYPE_VOLUME_OVERLAY, mVolumeDialogCallback);
+                    if (hasAlertSlider) {
+                        if (mTriStateController != null) {
+                            mTriStateController.destroy();
+                        }
+                        mTriStateController = new TriStateUiControllerImpl(mContext,
+                            volumeDialogController, configurationController, tunerService);
+                        mTriStateController.init(LayoutParams.TYPE_VOLUME_OVERLAY, this);
+                    }
                 }).build();
-
-        if (hasAlertSlider) {
-            if (mTriStateController != null) {
-                mTriStateController.destroy();
-            }
-            mTriStateController = new TriStateUiControllerImpl(mContext,
-                volumeDialogController, configurationController, tunerService);
-            mTriStateController.init(LayoutParams.TYPE_VOLUME_OVERLAY, this);
-        }
 
 
         mDefaultVolumeDownToEnterSilent = mContext.getResources()

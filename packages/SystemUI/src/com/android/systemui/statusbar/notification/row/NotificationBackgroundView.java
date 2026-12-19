@@ -16,21 +16,22 @@
 
 package com.android.systemui.statusbar.notification.row;
 
-import static com.android.systemui.Flags.lockscreenBlurForNotifications;
 import static com.android.systemui.Flags.notificationRowTransparency;
 import static com.android.systemui.util.ColorUtilKt.hexColorString;
 
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
+import android.graphics.Color;
 import android.graphics.Path;
 import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewParent;
@@ -43,10 +44,15 @@ import androidx.annotation.VisibleForTesting;
 
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable;
 import com.android.internal.util.ContrastColorUtil;
+import com.android.internal.util.catalyxx.GlassLook;
+import com.android.internal.util.catalyxx.GlassSettings;
 import com.android.systemui.Dumpable;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
+import com.android.systemui.glass.ui.OwnGlass;
+import com.android.systemui.glass.ui.OwnGlassViewRim;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.notification.shared.NotificationAddXOnHoverToDismiss;
+import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout;
 import com.android.systemui.util.Assert;
 import com.android.systemui.util.DrawableDumpKt;
 
@@ -84,19 +90,36 @@ public class NotificationBackgroundView extends View implements Dumpable,
     private final int convexR = 9;
     private final int concaveR = 22;
     private BackgroundBlurDrawable mBackgroundBlurDrawable;
+    // Catalyxx glass in the open shade: where the notification list clips this notification, and
+    // the alpha a sliver of it left at the clip's edge fades to (drawBlur())
+    private static final float GLASS_SLIVER_DP = 32f;
+    private final RectF mGlassClip = new RectF();
+    private final RectF mGlassCutOut = new RectF();
+    private final RectF mGlassCover = new RectF();
+    private float mGlassClipAlpha = 1f;
+    // The alpha of this view and every view above it, from updateBlurAlpha()
+    private float mBlurViewAlpha = 1f;
     @VisibleForTesting
     protected View.OnAttachStateChangeListener mOnAttachStateChangeListener;
 
     // True only if the dismiss button is visible.
     private boolean mDrawDismissButtonCutout = false;
     private boolean mOnKeyguard = true;
-    private boolean mAggregatedVisible = true;
-    private boolean mBlurVisible = true;
-    private final Rect mTmpGlobalRect = new Rect();
-    private ViewTreeObserver.OnPreDrawListener mBlurPreDrawListener;
+    // Catalyxx glass: the rim on the notification's background catches the light
+    private final OwnGlassViewRim mGlassRim;
+    // Catalyxx glass over the lock screen or an app: the blurred background draws as glass
+    // (updateGlass()). SurfaceFlinger draws it at the drawable's own alpha and never sees the views
+    // above it fade, so before each frame it takes the alpha the background really has.
+    private boolean mBlurIsGlass;
+    private boolean mBlurAlphaUpdating;
+    private final ViewTreeObserver.OnPreDrawListener mBlurAlphaUpdater = () -> {
+        updateBlurAlpha();
+        return true;
+    };
 
     public NotificationBackgroundView(Context context, AttributeSet attrs) {
         super(context, attrs);
+        mGlassRim = new OwnGlassViewRim(this, GlassSettings.PLACE_NOTIFICATIONS);
         mDontModifyCorners = getResources().getBoolean(R.bool.config_clipNotificationsToOutline);
         mLightColoredStatefulColors = getResources().getColorStateList(
                 R.color.notification_state_color_light);
@@ -125,7 +148,6 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     @Override
     protected void onDraw(Canvas canvas) {
-        updateBlurVisibility();
         float clipTop = Math.max(mClipTopAmount, mTopOverlap);
         int clipBottomAmount = Math.max(mClipBottomAmount, mBottomOverlap);
         if (clipTop + clipBottomAmount < getActualHeight() || mExpandAnimationRunning) {
@@ -136,8 +158,9 @@ public class NotificationBackgroundView extends View implements Dumpable,
             }
 
             if (!NotificationAddXOnHoverToDismiss.isEnabled()) {
-                if (mBackgroundBlurDrawable != null && mBlurVisible) {
-                    draw(canvas, mBackgroundBlurDrawable);
+                // The blur only draws on the screen's own, hardware canvas
+                if (mBackgroundBlurDrawable != null && canvas.isHardwareAccelerated()) {
+                    drawBlur(canvas);
                 } else {
                     draw(canvas, mBackground);
                 }
@@ -154,16 +177,252 @@ public class NotificationBackgroundView extends View implements Dumpable,
             if (mDrawDismissButtonCutout) {
                 canvas.clipPath(calculateDismissButtonCutoutPath(backgroundBounds));
             }
-            if (mBackgroundBlurDrawable != null && mBlurVisible) {
+            if (mBackgroundBlurDrawable != null) {
                 mBackgroundBlurDrawable.setBounds(backgroundBounds);
                 mBackgroundBlurDrawable.draw(canvas);
+                drawGlassRim(canvas, backgroundBounds, mBackgroundBlurDrawable);
             } else if (mBackground != null) {
                 mBackground.setBounds(backgroundBounds);
                 mBackground.draw(canvas);
+                drawGlassRim(canvas, backgroundBounds, mBackground);
             }
 
             canvas.restore();
         }
+    }
+
+    /** Draws glass's rim on the background {@code drawable}, just drawn inside {@code bounds}. */
+    private void drawGlassRim(Canvas canvas, Rect bounds, Drawable drawable) {
+        if (drawable == mBackgroundBlurDrawable) {
+            // Blurred glass gets its rim from SurfaceFlinger
+            return;
+        }
+        mGlassRim.draw(canvas, bounds.left, bounds.top, bounds.right, bounds.bottom,
+                mCornerRadii, drawable.getAlpha());
+    }
+
+    /** The blurred background, if it has one: for Catalyxx glass that melts into it. */
+    @Nullable
+    public BackgroundBlurDrawable getBlurDrawable() {
+        return mBackgroundBlurDrawable;
+    }
+
+    /**
+     * Draws the blurred background. SurfaceFlinger blurs the drawable's whole bounds whatever the
+     * canvas clips, so they stop where the background is clipped; glass treats a clipped side as
+     * carrying on under what clips it: square, without a rim.
+     */
+    private void drawBlur(Canvas canvas) {
+        final boolean alignedToRight = isAlignedToRight();
+        final int width = getWidth();
+        final int actualWidth = getActualWidth();
+        int left = alignedToRight ? width - actualWidth : 0;
+        int right = alignedToRight ? width : actualWidth;
+        int top = 0;
+        int bottom = getActualHeight();
+        int joinedSides = 0;
+        if (mExpandAnimationRunning) {
+            // Horizontally center this background view inside of the container
+            left = (int) ((width - actualWidth) / 2.0f);
+            right = left + actualWidth;
+        } else {
+            final int clipTop = Math.max(mClipTopAmount, mTopOverlap);
+            final int clipBottom = Math.max(mClipBottomAmount, mBottomOverlap);
+            if (clipTop > 0) {
+                top = clipTop;
+                joinedSides |= BackgroundBlurDrawable.GLASS_SIDE_TOP;
+            }
+            if (clipBottom > 0) {
+                bottom -= clipBottom;
+                // A rounded bottom that the clip moves up stays rounded
+                if (!mBottomIsRounded || !mBottomAmountClips) {
+                    joinedSides |= BackgroundBlurDrawable.GLASS_SIDE_BOTTOM;
+                }
+            }
+            // Appearing and going, the notification is clipped to a shrinking, rounded outline
+            // that takes the background away with it: the glass goes with it too, or it stays on
+            // the screen, blank, after the notification's content has gone
+            if (getParent() instanceof ExpandableOutlineView row && row.hasCustomOutline()) {
+                final Rect outline = row.getOutlineRect();
+                left = Math.max(left, outline.left - getLeft());
+                top = Math.max(top, outline.top - getTop());
+                right = Math.min(right, outline.right - getLeft());
+                bottom = Math.min(bottom, outline.bottom - getTop());
+            }
+        }
+        float clipAlpha = 1f;
+        if (!mExpandAnimationRunning && getParent() instanceof ActivatableNotificationView row
+                && row.isGlassInShade()
+                && row.getParent() instanceof NotificationStackScrollLayout list
+                && list.getGlassClip(mGlassClip, mGlassCutOut)) {
+            // In the open shade the list clips its notifications: under the shade's header, as
+            // the shade opens and around what it cuts out. SurfaceFlinger's glass doesn't see that
+            // clip, so it stops there itself, square, and a sliver too thin to carry anything
+            // fades out.
+            final float dx = row.getX() + getX();
+            final float dy = row.getY() + getY();
+            mGlassClip.offset(-dx, -dy);
+            if (!mGlassCutOut.isEmpty()) {
+                mGlassCutOut.offset(-dx, -dy);
+                if (mGlassCutOut.left < right && mGlassCutOut.right > left) {
+                    if (mGlassCutOut.top <= top && mGlassCutOut.bottom > top) {
+                        mGlassClip.top = Math.max(mGlassClip.top, mGlassCutOut.bottom);
+                    } else if (mGlassCutOut.bottom >= bottom && mGlassCutOut.top < bottom) {
+                        mGlassClip.bottom = Math.min(mGlassClip.bottom, mGlassCutOut.top);
+                    }
+                }
+            }
+            if (mGlassClip.top > top) {
+                top = (int) Math.ceil(mGlassClip.top);
+                joinedSides |= BackgroundBlurDrawable.GLASS_SIDE_TOP;
+            }
+            if (mGlassClip.bottom < bottom) {
+                bottom = (int) Math.floor(mGlassClip.bottom);
+                joinedSides |= BackgroundBlurDrawable.GLASS_SIDE_BOTTOM;
+            }
+            left = Math.max(left, (int) Math.ceil(mGlassClip.left));
+            right = Math.min(right, (int) Math.floor(mGlassClip.right));
+        }
+        if (mBlurIsGlass && !mExpandAnimationRunning) {
+            final float sliver = GLASS_SLIVER_DP * getResources().getDisplayMetrics().density;
+            clipAlpha = Math.max(0f, Math.min(1f, (bottom - top) / sliver));
+        }
+        if (!mExpandAnimationRunning && getParent() instanceof ActivatableNotificationView row
+                && row.isGlassInShade()
+                && row.getParent() instanceof NotificationStackScrollLayout list
+                && list.getGlassLaunchCover(mGlassCover)) {
+            // Another notification is opening its app, drawn over the shade: glass the app covers
+            // goes, so none is left when the app moves back under the shade at the end
+            mGlassCover.offset(-(row.getX() + getX()), -(row.getY() + getY()));
+            if (mGlassCover.contains(left, top, right, bottom)) {
+                clipAlpha = 0f;
+                bottom = top;
+            }
+        }
+        if (mGlassClipAlpha != clipAlpha) {
+            mGlassClipAlpha = clipAlpha;
+            applyBlurAlpha();
+        }
+        if (bottom <= top || right <= left) {
+            return;
+        }
+        final float topRadius =
+                (joinedSides & BackgroundBlurDrawable.GLASS_SIDE_TOP) != 0 ? 0 : mCornerRadii[0];
+        final float bottomRadius =
+                (joinedSides & BackgroundBlurDrawable.GLASS_SIDE_BOTTOM) != 0 ? 0 : mCornerRadii[4];
+        mBackgroundBlurDrawable.setCornerRadius(topRadius, topRadius, topRadius, topRadius,
+                bottomRadius, bottomRadius, bottomRadius, bottomRadius);
+        mBackgroundBlurDrawable.setGlassJoinedSides(joinedSides);
+        mBackgroundBlurDrawable.setBounds(left, top, right, bottom);
+        mBackgroundBlurDrawable.draw(canvas);
+    }
+
+    /**
+     * Applies Catalyxx glass to the blurred background (OwnGlass): how it's drawn, how much it
+     * blurs and its color. A no-op without the blurred background.
+     */
+    public void updateGlass() {
+        if (mBackgroundBlurDrawable == null) {
+            return;
+        }
+        final GlassLook look =
+                OwnGlass.INSTANCE.look(GlassSettings.PLACE_NOTIFICATIONS, mNormalColor);
+        mBlurIsGlass = look != null;
+        mBackgroundBlurDrawable.setGlass(look);
+        mBackgroundBlurDrawable.setBlurRadius(GlassSettings.scaleBlurRadius(
+                getResources().getDimensionPixelSize(R.dimen.notification_background_blur_radius),
+                OwnGlass.INSTANCE.blurScale(GlassSettings.PLACE_NOTIFICATIONS)));
+        updateBlurColor();
+        invalidate();
+    }
+
+    private void updateBlurColor() {
+        if (mBlurIsGlass) {
+            // The glass draws its own color, through anything drawn behind the notification; a
+            // colorized notification keeps its color on it
+            mBackgroundBlurDrawable.setXfermode(new PorterDuffXfermode(PorterDuff.Mode.SRC));
+            mBackgroundBlurDrawable.setColor(mTintColor != 0 && mTintColor != mNormalColor
+                    ? mTintColor : Color.TRANSPARENT);
+        } else {
+            mBackgroundBlurDrawable.setXfermode(null);
+            mBackgroundBlurDrawable.setColor(mTintColor != 0 ? mTintColor : mNormalColor);
+        }
+    }
+
+    /**
+     * The blurred background takes the alpha it's really drawn with: its own, times that of every
+     * view above it, and none while one of them is hidden.
+     */
+    private void updateBlurAlpha() {
+        if (mBackgroundBlurDrawable == null) {
+            return;
+        }
+        float alpha = mDrawableAlpha / 255f;
+        View view = this;
+        while (view != null && alpha > 0f) {
+            if (view.getVisibility() != VISIBLE) {
+                alpha = 0f;
+                break;
+            }
+            alpha *= view.getAlpha() * view.getTransitionAlpha();
+            final ViewParent parent = view.getParent();
+            view = parent instanceof View ? (View) parent : null;
+        }
+        mBlurViewAlpha = alpha;
+        applyBlurAlpha();
+    }
+
+    /** The blurred background's alpha: the views' times what the shade's clip leaves of it. */
+    private void applyBlurAlpha() {
+        mBackgroundBlurDrawable.setAlpha(Math.round(mBlurViewAlpha * mGlassClipAlpha * 255));
+    }
+
+    /**
+     * The notification's appear or disappear outline has moved, or gone: the blurred background,
+     * which follows it, is drawn again. The notification redrawing itself doesn't draw this view
+     * again.
+     */
+    public void onRowOutlineChanged() {
+        if (mBackgroundBlurDrawable != null) {
+            invalidate();
+        }
+    }
+
+    /** Follows the alpha before each frame while there's a blurred background on screen. */
+    private void updateBlurAlphaUpdater(boolean attached) {
+        final boolean updating = attached && mBackgroundBlurDrawable != null;
+        if (updating != mBlurAlphaUpdating) {
+            mBlurAlphaUpdating = updating;
+            if (updating) {
+                getViewTreeObserver().addOnPreDrawListener(mBlurAlphaUpdater);
+                updateBlurAlpha();
+            } else {
+                getViewTreeObserver().removeOnPreDrawListener(mBlurAlphaUpdater);
+            }
+        }
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        mGlassRim.onAttachedToWindow();
+        updateBlurAlphaUpdater(true);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        mGlassRim.onDetachedFromWindow();
+        // The blurred background belongs to the window it was made for. The notification asks for
+        // a new one when it's attached again (ActivatableNotificationView.onAttachedToWindow()).
+        setBlurBackgroundEnabled(false);
+        updateBlurAlphaUpdater(false);
+    }
+
+    @Override
+    public void onVisibilityAggregated(boolean isVisible) {
+        super.onVisibilityAggregated(isVisible);
+        mGlassRim.onVisibilityAggregated(isVisible);
     }
 
     private Path calculateDismissButtonCutoutPath(Rect backgroundBounds) {
@@ -254,13 +513,15 @@ public class NotificationBackgroundView extends View implements Dumpable,
             }
             drawable.setBounds(left, top, right, bottom);
             drawable.draw(canvas);
+            drawGlassRim(canvas, drawable.getBounds(), drawable);
         }
     }
 
     @Override
     protected boolean verifyDrawable(Drawable who) {
-        return super.verifyDrawable(who) || who == mBackground
-                || who == mBackgroundBlurDrawable;
+        // The blurred background redraws when it changes too: it draws nothing at alpha 0, so it
+        // needs a new frame to show again once its alpha comes back (as the lock screen fades in)
+        return super.verifyDrawable(who) || who == mBackground || who == mBackgroundBlurDrawable;
     }
 
     @Override
@@ -286,113 +547,6 @@ public class NotificationBackgroundView extends View implements Dumpable,
         // TODO: (b/445495701) - Determine why this value is opposite of expected, then use in #draw
         // to restrict the blurred background to the keyguard only.
         mOnKeyguard = onKeyguard;
-        updateBlurVisibility();
-    }
-
-    @Override
-    public void setAlpha(float alpha) {
-        super.setAlpha(alpha);
-        updateBlurVisibility();
-    }
-
-    @Override
-    public void onVisibilityAggregated(boolean isVisible) {
-        super.onVisibilityAggregated(isVisible);
-        mAggregatedVisible = isVisible;
-        updateBlurVisibility();
-    }
-
-    @Override
-    protected void onVisibilityChanged(View changedView, int visibility) {
-        super.onVisibilityChanged(changedView, visibility);
-        updateBlurVisibility();
-    }
-
-    @Override
-    protected void onWindowVisibilityChanged(int visibility) {
-        super.onWindowVisibilityChanged(visibility);
-        updateBlurVisibility();
-    }
-
-    @Override
-    protected void onAttachedToWindow() {
-        super.onAttachedToWindow();
-        if (mBlurPreDrawListener == null) {
-            mBlurPreDrawListener = () -> {
-                updateBlurVisibility();
-                return true;
-            };
-            getViewTreeObserver().addOnPreDrawListener(mBlurPreDrawListener);
-        }
-        updateBlurVisibility();
-    }
-
-    @Override
-    protected void onDetachedFromWindow() {
-        super.onDetachedFromWindow();
-        if (mBlurPreDrawListener != null) {
-            ViewTreeObserver vto = getViewTreeObserver();
-            if (vto.isAlive()) {
-                vto.removeOnPreDrawListener(mBlurPreDrawListener);
-            }
-            mBlurPreDrawListener = null;
-        }
-        if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setVisible(false, false);
-        }
-        mBlurVisible = false;
-    }
-
-    private boolean isFullyClipped() {
-        float clipTop = Math.max(mClipTopAmount, mTopOverlap);
-        int clipBottom = Math.max(mClipBottomAmount, mBottomOverlap);
-        int height = getActualHeight();
-        if (height <= 0) {
-            height = getHeight();
-        }
-        return height > 0 && clipTop + clipBottom >= height;
-    }
-
-    private float getEffectiveAlpha() {
-        float alpha = getAlpha();
-        if (alpha <= 0f) {
-            return 0f;
-        }
-        ViewParent parent = getParent();
-        while (parent instanceof View) {
-            alpha *= ((View) parent).getAlpha();
-            if (alpha <= 0f) {
-                return 0f;
-            }
-            parent = parent.getParent();
-        }
-        return alpha;
-    }
-
-    private void updateBlurVisibility() {
-        if (mBackgroundBlurDrawable == null) {
-            return;
-        }
-        boolean visible = mAggregatedVisible
-                && mDrawableAlpha > 0
-                && getAlpha() > 0f
-                && getEffectiveAlpha() > 0f
-                && isAttachedToWindow()
-                && getWindowVisibility() == VISIBLE
-                && isShown()
-                && getWidth() > 0
-                && getHeight() > 0
-                && !isFullyClipped();
-        if (visible) {
-            visible = getGlobalVisibleRect(mTmpGlobalRect) && !mTmpGlobalRect.isEmpty();
-        }
-        if (visible != mBlurVisible) {
-            mBlurVisible = visible;
-            mBackgroundBlurDrawable.setVisible(visible, false);
-            invalidate();
-        } else if (!visible && mBackgroundBlurDrawable.isVisible()) {
-            mBackgroundBlurDrawable.setVisible(false, false);
-        }
     }
 
     /**
@@ -447,11 +601,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
      */
     @UiThread
     public void setBlurBackgroundEnabled(boolean enabled) {
-        if (!lockscreenBlurForNotifications()) {
-            return;
-        }
-        if (Looper.myLooper() != Looper.getMainLooper()) {
-            post(() -> setBlurBackgroundEnabled(enabled));
+        // Catalyxx glass uses this blur too, so the callers decide when it's on
+        // (ActivatableNotificationView.usesBlurredBackground()). Rows may be inflated off the main
+        // thread, where it's always off: nothing to do there.
+        if (!enabled && mBackgroundBlurDrawable == null && mOnAttachStateChangeListener == null) {
             return;
         }
         Assert.isMainThread();
@@ -473,11 +626,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
                                 mBackgroundBlurDrawable.setXfermode(null);
                                 mBackgroundBlurDrawable.setCallback(
                                         NotificationBackgroundView.this);
-                                mBackgroundBlurDrawable.setColor(
-                                        mTintColor != 0 ? mTintColor : mNormalColor);
+                                mBackgroundBlurDrawable.setColor(mNormalColor);
 
                                 updateBackgroundRadii();
-                                updateBlurVisibility();
+                                updateGlass();
+                                updateBlurAlphaUpdater(true);
                                 invalidate();
                             }
                             NotificationBackgroundView.this.removeOnAttachStateChangeListener(this);
@@ -498,10 +651,15 @@ public class NotificationBackgroundView extends View implements Dumpable,
                 mOnAttachStateChangeListener = null;
             }
             if (mBackgroundBlurDrawable != null) {
+                // The window's blur only lets go of a hidden drawable; until then it keeps it, and
+                // Catalyxx glass's tilt keeps lighting it
                 mBackgroundBlurDrawable.setVisible(false, false);
                 mBackgroundBlurDrawable.setCallback(null);
             }
             mBackgroundBlurDrawable = null;
+            mBlurIsGlass = false;
+            updateBlurAlphaUpdater(false);
+            invalidate();
         }
     }
 
@@ -521,10 +679,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
             baseLayer.mutate().setTintMode(PorterDuff.Mode.SRC_ATOP);
             baseLayer.setTint(tintColor);
         }
-        if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setColor(tintColor);
-        }
         mTintColor = tintColor;
+        if (mBackgroundBlurDrawable != null) {
+            updateBlurColor();
+        }
         setStatefulColors();
         invalidate();
     }
@@ -534,7 +692,6 @@ public class NotificationBackgroundView extends View implements Dumpable,
             return;
         }
         mActualHeight = actualHeight;
-        updateBlurVisibility();
         invalidate();
     }
 
@@ -562,7 +719,6 @@ public class NotificationBackgroundView extends View implements Dumpable,
 
     public void setClipTopAmount(int clipTopAmount) {
         mClipTopAmount = clipTopAmount;
-        updateBlurVisibility();
         invalidate();
     }
 
@@ -574,7 +730,6 @@ public class NotificationBackgroundView extends View implements Dumpable,
      */
     public void setTopOverlap(int topOverlap) {
         mTopOverlap = topOverlap;
-        updateBlurVisibility();
         invalidate();
     }
 
@@ -586,13 +741,11 @@ public class NotificationBackgroundView extends View implements Dumpable,
      */
     public void setBottomOverlap(int bottomOverlap) {
         mBottomOverlap = bottomOverlap;
-        updateBlurVisibility();
         invalidate();
     }
 
     public void setClipBottomAmount(int clipBottomAmount) {
         mClipBottomAmount = clipBottomAmount;
-        updateBlurVisibility();
         invalidate();
     }
 
@@ -622,14 +775,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
     public void setDrawableAlpha(int drawableAlpha) {
         mDrawableAlpha = drawableAlpha;
         if (mExpandAnimationRunning) {
-            updateBlurVisibility();
             return;
         }
         mBackground.setAlpha(drawableAlpha);
-        if (mBackgroundBlurDrawable != null) {
-            mBackgroundBlurDrawable.setAlpha(drawableAlpha);
-            updateBlurVisibility();
-        }
+        updateBlurAlpha();
     }
 
     /**

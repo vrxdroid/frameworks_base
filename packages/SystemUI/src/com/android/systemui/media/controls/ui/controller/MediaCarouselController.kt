@@ -178,8 +178,6 @@ constructor(
     /** The progress of the transition or 1.0 if there is no transition happening */
     private var currentTransitionProgress: Float = 1.0f
 
-    private var playersInTransition = false
-
     /** The measured width of the carousel */
     private var carouselMeasureWidth: Int = 0
 
@@ -259,7 +257,7 @@ constructor(
             }
 
             override fun onThemeChanged() {
-                updatePlayers(recreateMedia = true)
+                updatePlayers(recreateMedia = false)
                 inflateSettingsButton()
             }
 
@@ -632,7 +630,7 @@ constructor(
             val existingPlayer = MediaPlayerData.getMediaPlayer(key)
             if (existingPlayer == null) {
                 bgExecutor.execute {
-                    val mediaViewHolder = MediaViewHolder.create(LayoutInflater.from(context), mediaContent)
+                    val mediaViewHolder = createMediaViewHolderInBg()
                     mediaViewHolder.titleText.gravity = if (isRtl) Gravity.RIGHT else Gravity.LEFT
                     mediaViewHolder.artistText.gravity = if (isRtl) Gravity.RIGHT else Gravity.LEFT
                     // Add the new player in the main thread.
@@ -810,17 +808,6 @@ constructor(
             currentStartLocation = startLocation
             currentEndLocation = endLocation
             currentTransitionProgress = progress
-            val inTransition =
-                startLocation != endLocation &&
-                    startLocation != MediaHierarchyManager.LOCATION_UNKNOWN
-            if (inTransition != playersInTransition) {
-                playersInTransition = inTransition
-                val layerType =
-                    if (inTransition) View.LAYER_TYPE_NONE else View.LAYER_TYPE_HARDWARE
-                for (mediaPlayer in MediaPlayerData.players()) {
-                    mediaPlayer.mediaViewHolder?.player?.setLayerType(layerType, null)
-                }
-            }
             for (mediaPlayer in MediaPlayerData.players()) {
                 updateViewControllerToState(mediaPlayer.mediaViewController, immediately)
             }

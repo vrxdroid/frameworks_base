@@ -48,6 +48,14 @@ interface DisplayBackGestureHandler {
 
     fun setIsLeftPanel(isLeft: Boolean)
 
+    fun setLongSwipeEnabled(enabled: Boolean)
+
+    fun setBackArrowVisibility(enabled: Boolean)
+
+    fun setEdgeHapticEnabled(enabled: Boolean)
+
+    fun setInsets(leftInset: Int, rightInset: Int)
+
     fun setBatchingEnabled(enabled: Boolean)
 
     fun pilferPointers()
@@ -57,12 +65,6 @@ interface DisplayBackGestureHandler {
     fun getExcludeRegion(): Region
 
     fun dispose()
-
-    fun setBackArrowVisibility(enabled: Boolean)
-
-    fun setEdgeHapticEnabled(enabled: Boolean)
-
-    fun setLongSwipeEnabled(enabled: Boolean)
 
     fun dump(prefix: String, writer: PrintWriter)
 }
@@ -140,11 +142,16 @@ constructor(
 
     override fun setIsLeftPanel(isLeft: Boolean) = edgeBackPlugin.setIsLeftPanel(isLeft)
 
-    override fun setBackArrowVisibility(enabled: Boolean) = edgeBackPlugin.setBackArrowVisibility(enabled)
-
-    override fun setEdgeHapticEnabled(enabled: Boolean) = edgeBackPlugin.setEdgeHapticEnabled(enabled)
-
     override fun setLongSwipeEnabled(enabled: Boolean) = edgeBackPlugin.setLongSwipeEnabled(enabled)
+
+    override fun setBackArrowVisibility(enabled: Boolean) =
+        edgeBackPlugin.setBackArrowVisibility(enabled)
+
+    override fun setEdgeHapticEnabled(enabled: Boolean) =
+        edgeBackPlugin.setEdgeHapticEnabled(enabled)
+
+    override fun setInsets(leftInset: Int, rightInset: Int) =
+        edgeBackPlugin.setInsets(leftInset, rightInset)
 
     override fun setBatchingEnabled(enabled: Boolean) =
         inputEventReceiver.setBatchingEnabled(enabled)

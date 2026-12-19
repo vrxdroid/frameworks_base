@@ -89,7 +89,6 @@ import android.provider.Settings;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
 import android.uilatencystats.UiLatencyStatsManager;
-import android.util.DisplayUtils;
 import android.util.Log;
 import android.util.Slog;
 import android.util.SparseBooleanArray;
@@ -128,7 +127,6 @@ import com.android.internal.policy.IKeyguardService;
 import com.android.internal.policy.IKeyguardStateCallback;
 import com.android.internal.policy.ScreenDecorationsUtils;
 import com.android.internal.statusbar.IStatusBarService;
-import com.android.internal.util.ArrayUtils;
 import com.android.internal.util.LatencyTracker;
 import com.android.internal.widget.LockPatternUtils;
 import com.android.keyguard.KeyguardConstants;
@@ -177,7 +175,6 @@ import com.android.systemui.shared.system.QuickStepContract;
 import com.android.systemui.statusbar.CommandQueue;
 import com.android.systemui.statusbar.NotificationShadeDepthController;
 import com.android.systemui.statusbar.NotificationShadeWindowController;
-import com.android.systemui.statusbar.NTForbiddenSwipeDownQSController;
 import com.android.systemui.statusbar.SysuiStatusBarStateController;
 import com.android.systemui.statusbar.phone.BiometricUnlockController;
 import com.android.systemui.statusbar.phone.CentralSurfaces;
@@ -380,6 +377,7 @@ public class KeyguardViewMediator implements CoreStartable,
     private final UserTracker mUserTracker;
     private final SysuiStatusBarStateController mStatusBarStateController;
     private final Executor mUiBgExecutor;
+    private final UnlockToHome mUnlockToHome;
     private final ScreenOffAnimationController mScreenOffAnimationController;
     private final Lazy<NotificationShadeDepthController> mNotificationShadeDepthController;
     private final Lazy<ShadeController> mShadeController;
@@ -1700,6 +1698,7 @@ public class KeyguardViewMediator implements CoreStartable,
         mDismissCallbackRegistry = dismissCallbackRegistry;
         mNotificationShadeDepthController = notificationShadeDepthController;
         mUiBgExecutor = uiBgExecutor;
+        mUnlockToHome = new UnlockToHome(context, uiBgExecutor);
         mUpdateMonitor = keyguardUpdateMonitor;
         mPM = powerManager;
         mTrustManager = trustManager;
@@ -1751,11 +1750,8 @@ public class KeyguardViewMediator implements CoreStartable,
         mScrimControllerLazy = scrimControllerLazy;
         mActivityTaskManagerService = activityTaskManagerService;
 
-        final float scaleFactor = DisplayUtils.getScaleFactor(mContext);
-        int positionY = (int) (scaleFactor * mContext.getResources().getDimensionPixelSize(
-                R.dimen.physical_power_button_center_screen_location_y));
-
-        mPowerButtonY = positionY;
+        mPowerButtonY = context.getResources().getDimensionPixelSize(
+                R.dimen.physical_power_button_center_screen_location_y);
         mWindowCornerRadius = ScreenDecorationsUtils.getWindowCornerRadius(context);
 
         mDreamOpenAnimationDuration = (int) DREAMING_ANIMATION_DURATION_MS;
@@ -1975,24 +1971,14 @@ public class KeyguardViewMediator implements CoreStartable,
 
         mUpdateMonitor.dispatchStartedGoingToSleep(offReason);
 
-        // Prevent keyguard going away conflicts during lock operations
-        boolean isLockingOperation = mShowing || mKeyguardStateController.isKeyguardGoingAway() || mPendingLock;
-
-        // Only dispatch keyguard going away if:
-        // 1. UDFPS is not configured (original logic)
-        // 2. Not currently in a locking operation
-        if (!isUdfpsConfigured() || (!mUpdateMonitor.isUdfpsEnrolled() && !isLockingOperation)) {
-            mKeyguardStateController.notifyKeyguardGoingAway(false);
-            mUpdateMonitor.dispatchKeyguardGoingAway(false);
-        }
+        // Reset keyguard going away state, so we can start listening for fingerprint. We
+        // explicitly DO NOT want to call
+        // mKeyguardViewControllerLazy.get().setKeyguardGoingAwayState(false)
+        // here, since that will mess with the device lock state.
+        mKeyguardStateController.notifyKeyguardGoingAway(false);
+        mUpdateMonitor.dispatchKeyguardGoingAway(false);
 
         notifyStartedGoingToSleep();
-    }
-
-    private boolean isUdfpsConfigured() {
-        int[] udfpsProps = mContext.getResources().getIntArray(
-            com.android.internal.R.array.config_udfps_sensor_props);
-        return !ArrayUtils.isEmpty(udfpsProps);
     }
 
     /**
@@ -2779,8 +2765,7 @@ public class KeyguardViewMediator implements CoreStartable,
         Trace.beginSection("KeyguardViewMediator#showKeyguard acquiring mShowKeyguardWakeLock");
         if (DEBUG) Log.d(TAG, "showKeyguard");
         // ensure we stay awake until we are finished displaying the keyguard
-        if (mShowKeyguardWakeLock != null)
-            mShowKeyguardWakeLock.acquire();
+        mShowKeyguardWakeLock.acquire();
         mLastShowRequest++;
         Message msg = mHandler.obtainMessage(SHOW, options);
         // Treat these messages with priority - This call can originate from #doKeyguardTimeout,
@@ -3007,7 +2992,6 @@ public class KeyguardViewMediator implements CoreStartable,
                     message = "KEYGUARD_TIMEOUT";
                     synchronized (KeyguardViewMediator.this) {
                         doKeyguardLocked((Bundle) msg.obj);
-                        notifyDefaultDisplayCallbacks(mShowing);
                     }
                     break;
                 case DISMISS:
@@ -3290,6 +3274,7 @@ public class KeyguardViewMediator implements CoreStartable,
             // correct state.
             setShowingLocked(true, forceCallback /* force */, "handleShowInner");
             mHiding = false;
+            mUnlockToHome.onKeyguardShown(currentUser);
 
             // Any valid exit animation will set this to false before proceeding
             mIsKeyguardExitAnimationCanceled = true;
@@ -3311,9 +3296,7 @@ public class KeyguardViewMediator implements CoreStartable,
             userActivity();
             mUpdateMonitor.setKeyguardGoingAway(false);
             mKeyguardViewControllerLazy.get().setKeyguardGoingAwayState(false);
-            if (mShowKeyguardWakeLock != null)
-                mShowKeyguardWakeLock.release();
-
+            mShowKeyguardWakeLock.release();
         }
         mKeyguardDisplayManager.show();
 
@@ -3386,6 +3369,7 @@ public class KeyguardViewMediator implements CoreStartable,
                 // until it tells us it's safe to do so with startKeyguardExitAnimation.
                 // Posting to mUiOffloadThread to ensure that calls to ActivityTaskManager
                 // will be in order.
+                notifyUnlockToHome();
                 final int keyguardFlag = flags;
                 mUiBgExecutor.execute(() -> {
                     int currentUserId = mSelectedUserInteractor.getSelectedUserId();
@@ -3414,6 +3398,12 @@ public class KeyguardViewMediator implements CoreStartable,
             Trace.endSection();
         }
     };
+
+    private void notifyUnlockToHome() {
+        final int userId = mSelectedUserInteractor.getSelectedUserId();
+        mUnlockToHome.onKeyguardGoingAway(userId, mKeyguardStateController.isMethodSecure()
+                && !mUpdateMonitor.getUserCanSkipBouncer(userId));
+    }
 
     private void startKeyguardTransition(boolean keyguardShowing, boolean aodShowing) {
         mKeyguardTransitions.startKeyguardTransition(keyguardShowing, aodShowing);
@@ -3466,8 +3456,7 @@ public class KeyguardViewMediator implements CoreStartable,
 
         // It's possible that the device was unlocked (via BOUNCER) while dozing. It's time to
         // wake up.
-        if (mAodShowing && !mLockPatternUtils.isLockScreenDisabled(
-                mSelectedUserInteractor.getSelectedUserId())) {
+        if (mAodShowing) {
             mPM.wakeUp(mSystemClock.uptimeMillis(), PowerManager.WAKE_REASON_GESTURE,
                     "com.android.systemui:BOUNCER_DOZING");
         }
@@ -3501,10 +3490,10 @@ public class KeyguardViewMediator implements CoreStartable,
 
             // It's possible that the device was unlocked (via BOUNCER or Fingerprint) while
             // dreaming. It's time to wake up.
-            // if ((mDreamOverlayShowing || mUpdateMonitor.isDreaming()) && !mOrderUnlockAndWake) {
-            //     mPM.wakeUp(mSystemClock.uptimeMillis(), PowerManager.WAKE_REASON_GESTURE,
-            //             "com.android.systemui:UNLOCK_DREAMING");
-            // }
+            if ((mDreamOverlayShowing || mUpdateMonitor.isDreaming()) && !mOrderUnlockAndWake) {
+                mPM.wakeUp(mSystemClock.uptimeMillis(), PowerManager.WAKE_REASON_GESTURE,
+                        "com.android.systemui:UNLOCK_DREAMING");
+            }
         }
         Trace.endSection();
     }
@@ -3941,6 +3930,7 @@ public class KeyguardViewMediator implements CoreStartable,
         if (!KeyguardWmStateRefactor.isEnabled()) {
             // Handled in WmLockscreenVisibilityManager.
             mGoingAwayRequestedForUserId = mSelectedUserInteractor.getSelectedUserId();
+            notifyUnlockToHome();
             final int goingAwayFlags = flags;
             mUiBgExecutor.execute(() -> {
                 Log.d(TAG, "keyguardGoingAway requested for userId: "
@@ -4056,10 +4046,6 @@ public class KeyguardViewMediator implements CoreStartable,
             if (mPowerGestureIntercepted && mOccluded && isSecure()
                     && mUpdateMonitor.isFaceEnabledAndEnrolled()) {
                 flags |= StatusBarManager.DISABLE_RECENT;
-            }
-
-            if (NTForbiddenSwipeDownQSController.get(mContext).getForbiddenSwipeDownQS() && this.mOccluded) {
-                flags |= StatusBarManager.DISABLE_EXPAND;
             }
 
             if (DEBUG) {

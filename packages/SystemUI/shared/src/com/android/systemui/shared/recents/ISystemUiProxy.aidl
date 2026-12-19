@@ -113,6 +113,12 @@ interface ISystemUiProxy {
     /** Sets home rotation enabled. */
     oneway void setHomeRotationEnabled(boolean enabled) = 45;
 
+    /**
+     * Notifies SystemUI of a long press KeyEvent of the specified type
+     * (e.g. KEYCODE_BACK, KEYCODE_HOME).
+     */
+    oneway void onLongPressKeyEvent(int keycode, int displayId) = 46;
+
     /** Notifies when taskbar status updated */
     oneway void notifyTaskbarStatus(boolean visible, boolean stashed) = 47;
 
@@ -206,5 +212,23 @@ interface ISystemUiProxy {
      */
     oneway void onSleepEvent(in MotionEvent event) = 63;
 
-    // Next id = 64
+    /**
+     * Shows the slim or spin recents picked in Launcher3 settings in place of the launcher
+     * overview. SystemUI opens the launcher overview instead when neither is picked or it cannot
+     * be shown.
+     */
+    oneway void showCustomRecents() = 64;
+
+    /**
+     * Opens the workbench with the given recent task as its live app.
+     */
+    oneway void openWorkbench(int taskId) = 65;
+
+    /**
+     * Sends a key press flagged as a long swipe, which the key policy turns into the action
+     * picked for that swipe (the bottom corner swipe sends KEYCODE_HOME).
+     */
+    oneway void onLongSwipeKeyEvent(int keycode, int displayId) = 66;
+
+    // Next id = 67
 }

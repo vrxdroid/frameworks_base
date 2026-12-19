@@ -141,6 +141,12 @@ interface ConnectivityModule {
     @StringKey(InternetTileNewImpl.TILE_SPEC)
     fun bindInternetTile(newInternetTile: InternetTileNewImpl): QSTileImpl<*>
 
+    /** Inject DnsTile into tileMap in QSModule */
+    @Binds
+    @IntoMap
+    @StringKey(DnsTile.TILE_SPEC)
+    fun bindDnsTile(dnsTile: DnsTile): QSTileImpl<*>
+
     @Binds
     @IntoMap
     @StringKey(AIRPLANE_MODE_TILE_SPEC)
@@ -176,12 +182,6 @@ interface ConnectivityModule {
         impl: MobileDataTileDataInteractor
     ): QSTileAvailabilityInteractor
 
-    /** Inject DnsTile into tileMap in QSModule */
-    @Binds
-    @IntoMap
-    @StringKey("dns")
-    fun bindDnsTile(dnsTile: DnsTile): QSTileImpl<*>
-
     companion object {
 
         const val AIRPLANE_MODE_TILE_SPEC = "airplane"
@@ -192,6 +192,7 @@ interface ConnectivityModule {
         const val HOTSPOT_TILE_SPEC = "hotspot"
         const val CAST_TILE_SPEC = "cast"
         const val BLUETOOTH_TILE_SPEC = "bt"
+        const val NFC_TILE_SPEC = "nfc"
         const val DNS_TILE_SPEC = "dns"
 
         @Provides
@@ -391,22 +392,6 @@ interface ConnectivityModule {
                 category = TileCategory.CONNECTIVITY,
             )
 
-
-        @Provides
-        @IntoMap
-        @StringKey(NfcTile.TILE_SPEC)
-        fun provideNfcTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
-            QSTileConfig(
-                tileSpec = TileSpec.create(NfcTile.TILE_SPEC),
-                uiConfig =
-                    QSTileUIConfig.Resource(
-                        iconRes = R.drawable.ic_qs_nfc,
-                        labelRes = R.string.quick_settings_nfc_label,
-                    ),
-                instanceId = uiEventLogger.getNewInstanceId(),
-                category = TileCategory.CONNECTIVITY,
-            )
-
         @Provides
         @IntoMap
         @StringKey(BLUETOOTH_TILE_SPEC)
@@ -424,14 +409,29 @@ interface ConnectivityModule {
 
         @Provides
         @IntoMap
-        @StringKey("dns")
-        fun provideDnsTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
+        @StringKey(NFC_TILE_SPEC)
+        fun provideNfcTileConfig(uiEventLogger: QsEventLogger): QSTileConfig =
             QSTileConfig(
-                tileSpec = TileSpec.create("dns"),
+                tileSpec = TileSpec.create(NFC_TILE_SPEC),
+                uiConfig =
+                    QSTileUIConfig.Resource(
+                        iconRes = R.drawable.ic_qs_nfc,
+                        labelRes = R.string.quick_settings_nfc_label,
+                    ),
+                instanceId = uiEventLogger.getNewInstanceId(),
+                category = TileCategory.CONNECTIVITY,
+            )
+
+        @Provides
+        @IntoMap
+        @StringKey(DNS_TILE_SPEC)
+        fun provideDnsTile(uiEventLogger: QsEventLogger): QSTileConfig =
+            QSTileConfig(
+                tileSpec = TileSpec.create(DNS_TILE_SPEC),
                 uiConfig =
                     QSTileUIConfig.Resource(
                         iconRes = R.drawable.ic_settings_dns,
-                        labelRes = com.android.settingslib.R.string.select_private_dns_configuration_title,
+                        labelRes = com.android.settingslib.R.string.select_private_dns_configuration_title
                     ),
                 instanceId = uiEventLogger.getNewInstanceId(),
                 category = TileCategory.CONNECTIVITY,

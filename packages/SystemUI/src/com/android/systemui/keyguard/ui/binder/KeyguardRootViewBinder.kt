@@ -19,15 +19,13 @@ package com.android.systemui.keyguard.ui.binder
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
-import android.content.Context;
 import android.graphics.Point
 import android.graphics.Rect
-import android.os.UserHandle;
-import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import com.android.internal.rr.RemixHaptics
 import android.view.View.GONE
 import android.view.View.INVISIBLE
 import android.view.View.OnLayoutChangeListener
@@ -62,6 +60,7 @@ import com.android.systemui.log.dagger.KeyguardBlueprintLog
 import com.android.systemui.plugins.FalsingManager
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.res.R
+import com.android.systemui.rr.nowbar.NowBarView
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.shared.R as sharedR
@@ -91,7 +90,6 @@ object KeyguardRootViewBinder {
         viewModel: KeyguardRootViewModel,
         blueprintViewModel: KeyguardBlueprintViewModel,
         configuration: ConfigurationState,
-        context: Context,
         shadeInteractor: ShadeInteractor,
         smartspaceViewModel: KeyguardSmartspaceViewModel,
         deviceEntryHapticsInteractor: DeviceEntryHapticsInteractor?,
@@ -140,20 +138,22 @@ object KeyguardRootViewBinder {
             view.repeatWhenAttached(mainImmediateDispatcher) {
                 repeatOnLifecycle(Lifecycle.State.CREATED) {
                     if (deviceEntryHapticsInteractor != null && vibratorHelper != null) {
-
                         launch {
                             deviceEntryHapticsInteractor.playSuccessHapticOnDeviceEntry.collect {
-                                if (!isFpHapticEnabled(context, Settings.System.FP_SUCCESS_VIBRATE)) return@collect
-
-                                val playedMsdl = msdlFeedback() && (msdlPlayer?.let {
-                                    it.playToken(MSDLToken.UNLOCK, authInteractionProperties)
-                                    true
-                                } == true)
-
-                                if (!playedMsdl) {
+                                // Haptic Remix: the user's own unlock pattern, if any.
+                                val remix = RemixHaptics.effect(
+                                    view.context, RemixHaptics.TARGET_FINGERPRINT, false)
+                                if (remix != null) {
+                                    vibratorHelper.vibrate(remix)
+                                } else if (msdlFeedback()) {
+                                    msdlPlayer?.playToken(
+                                        MSDLToken.UNLOCK,
+                                        authInteractionProperties,
+                                    )
+                                } else {
                                     vibratorHelper.performHapticFeedback(
                                         view,
-                                        HapticFeedbackConstants.BIOMETRIC_CONFIRM
+                                        HapticFeedbackConstants.BIOMETRIC_CONFIRM,
                                     )
                                 }
                             }
@@ -161,17 +161,15 @@ object KeyguardRootViewBinder {
 
                         launch {
                             deviceEntryHapticsInteractor.playErrorHaptic.collect {
-                                if (!isFpHapticEnabled(context, Settings.System.FP_ERROR_VIBRATE)) return@collect
-
-                                val playedMsdl = msdlFeedback() && (msdlPlayer?.let {
-                                    it.playToken(MSDLToken.FAILURE, authInteractionProperties)
-                                    true
-                                } == true)
-
-                                if (!playedMsdl) {
+                                if (msdlFeedback()) {
+                                    msdlPlayer?.playToken(
+                                        MSDLToken.FAILURE,
+                                        authInteractionProperties,
+                                    )
+                                } else {
                                     vibratorHelper.performHapticFeedback(
                                         view,
-                                        HapticFeedbackConstants.BIOMETRIC_REJECT
+                                        HapticFeedbackConstants.BIOMETRIC_REJECT,
                                     )
                                 }
                             }
@@ -201,6 +199,7 @@ object KeyguardRootViewBinder {
                             childViews[burnInLayerId]?.alpha = alpha
                             childViews[sliceViewId]?.alpha = alpha
                             childViews[weatherAreaId]?.alpha = alpha
+                            (childViews[R.id.now_bar] as? NowBarView)?.setRootAlpha(alpha)
                         }
                     }
 
@@ -233,7 +232,6 @@ object KeyguardRootViewBinder {
                             childViews[largeClockDateId]?.translationY = y
                             childViews[aodPromotedNotificationId]?.translationY = y
                             childViews[aodNotificationIconContainerId]?.translationY = y
-                            childViews[sliceViewId]?.translationY = y
                         }
                     }
 
@@ -248,7 +246,6 @@ object KeyguardRootViewBinder {
                                     childViews[weatherAreaId]?.translationX = px
                                     childViews[aodPromotedNotificationId]?.translationX = px
                                     childViews[aodNotificationIconContainerId]?.translationX = px
-                                    childViews[sliceViewId]?.translationX = px
                                 }
 
                                 state.isToOrFrom(KeyguardState.GLANCEABLE_HUB) -> {
@@ -395,27 +392,6 @@ object KeyguardRootViewBinder {
                 override fun onChildViewAdded(parent: View, child: View) {
                     childViews.put(child.id, child)
                     onViewAdded(child.id, child)
-                    val movement = viewModel.currentMovement
-                    with(movement) {
-                        when (child.id) {
-                            burnInLayerId, aodPromotedNotificationId,
-                            aodNotificationIconContainerId, sliceViewId,
-                            weatherAreaId -> {
-                                child.translationY = translationY.toFloat()
-                                child.translationX = translationX.toFloat()
-                            }
-                            largeClockId -> {
-                                child.translationY = translationY.toFloat()
-                                if (scaleClockOnly) {
-                                    child.scaleX = scale
-                                    child.scaleY = scale
-                                }
-                            }
-                            largeClockDateId -> {
-                                child.translationY = translationY.toFloat()
-                            }
-                        }
-                    }
                 }
 
                 override fun onChildViewRemoved(parent: View, child: View) {
@@ -439,11 +415,6 @@ object KeyguardRootViewBinder {
             }
 
         return disposables
-    }
-
-    private fun isFpHapticEnabled(context: Context, key: String): Boolean {
-        return Settings.System.getIntForUser(
-            context.contentResolver, key, 1, UserHandle.USER_CURRENT) == 1
     }
 
     private class OnLayoutChange(
@@ -477,7 +448,7 @@ object KeyguardRootViewBinder {
                 val transition = blueprintViewModel.currentTransition.value
                 val shouldAnimate = transition != null && transition.config.type.animateNotifChanges
                 if (prevTransition == transition && shouldAnimate && !smartspaceVisibilityChanged) {
-                    logger.d("Skipping onNotificationContainerBoundsChanged during transition")
+                    logger.w("Skipping onNotificationContainerBoundsChanged during transition")
                     return
                 }
 

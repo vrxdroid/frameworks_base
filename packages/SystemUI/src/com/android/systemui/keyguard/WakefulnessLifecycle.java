@@ -25,7 +25,6 @@ import android.os.Bundle;
 import android.os.PowerManager;
 import android.os.RemoteException;
 import android.util.DisplayMetrics;
-import android.util.DisplayUtils;
 
 import androidx.annotation.Nullable;
 
@@ -231,17 +230,19 @@ public class WakefulnessLifecycle extends Lifecycle<WakefulnessLifecycle.Observe
      * Returns the point on the screen closest to the physical power button.
      */
     private Point getPowerButtonOrigin() {
-        final float scaleFactor = DisplayUtils.getScaleFactor(mContext);
-        int positionY = (int) (scaleFactor * mContext.getResources().getDimensionPixelSize(
-                R.dimen.physical_power_button_center_screen_location_y));
-
         final boolean isPortrait = mContext.getResources().getConfiguration().orientation
                 == Configuration.ORIENTATION_PORTRAIT;
 
         if (isPortrait) {
-            return new Point(mDisplayMetrics.widthPixels, positionY);
+            return new Point(
+                    mDisplayMetrics.widthPixels,
+                    mContext.getResources().getDimensionPixelSize(
+                            R.dimen.physical_power_button_center_screen_location_y));
         } else {
-            return new Point(positionY, mDisplayMetrics.heightPixels);
+            return new Point(
+                    mContext.getResources().getDimensionPixelSize(
+                            R.dimen.physical_power_button_center_screen_location_y),
+                    mDisplayMetrics.heightPixels);
         }
     }
 

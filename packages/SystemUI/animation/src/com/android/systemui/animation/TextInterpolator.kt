@@ -157,25 +157,9 @@ class TextInterpolator(
      * used for interpolation.
      */
     fun onTargetPaintModified() {
-        val requested = parseVariationSettings(targetPaint.fontVariationSettings)
-        val compatible = requested.filter(::isInterpolatableAxis)
-        if (compatible.size != requested.size) {
-            targetPaint.typeface =
-                typefaceCache.getTypefaceForVariant(compatible.joinToString(", "))
-            targetPaint.fontFeatureSettings = basePaint.fontFeatureSettings
-        }
         updatePositionsAndFonts(shapeText(layout, targetPaint), updateBase = false)
         listener?.onPaintModified(targetPaint)
     }
-
-    private fun parseVariationSettings(settings: String?): List<String> =
-        settings?.split(",")?.map { it.trim() }?.filter { it.isNotEmpty() }.orEmpty()
-
-    private fun isInterpolatableAxis(setting: String): Boolean =
-        setting.startsWith("'wdth'") ||
-            setting.startsWith("'wght'") ||
-            setting.startsWith("'ROND'") ||
-            setting.startsWith("'slnt'")
 
     /**
      * Recalculate internal text layout for interpolation.
@@ -445,9 +429,10 @@ class TextInterpolator(
                     val newFont = newRun.glyphs.getFont(fontRun.start)
                     for (i in fontRun.start until fontRun.end) {
                         require(
-                            newRun.glyphs.getGlyphId(i) == baseRun.glyphIds[i]
+                            newRun.glyphs.getGlyphId(fontRun.start) ==
+                                baseRun.glyphIds[fontRun.start]
                         ) {
-                            "The new layout has different glyph ID at $i"
+                            "The new layout has different glyph ID at ${fontRun.start}"
                         }
                         require(newFont === newRun.glyphs.getFont(i)) {
                             "The new layout has different font run." +

@@ -124,7 +124,7 @@ public class DozeSuppressor implements DozeMachine.Part {
             if (mDozeHost.isPowerSaveActive()) {
                 nextState = DozeMachine.State.DOZE;
             } else if (mMachine.getState() == DozeMachine.State.DOZE
-                    && mConfig.screenOffAodEnabled(mUserTracker.getUserId())) {
+                    && mConfig.alwaysOnEnabled(mUserTracker.getUserId())) {
                 nextState = DozeMachine.State.DOZE_AOD;
             }
 
@@ -139,13 +139,24 @@ public class DozeSuppressor implements DozeMachine.Part {
             // handles suppression changes, while DozeMachine#transitionPolicy handles gating
             // transitions to DOZE_AOD
             final DozeMachine.State nextState;
-            if (mConfig.screenOffAodEnabled(mUserTracker.getUserId()) && !suppressed) {
+            if (mConfig.alwaysOnEnabled(mUserTracker.getUserId()) && !suppressed) {
                 nextState = DozeMachine.State.DOZE_AOD;
             } else {
                 nextState = DozeMachine.State.DOZE;
             }
             mDozeLog.traceAlwaysOnSuppressedChange(suppressed, nextState);
             mMachine.requestState(nextState);
+        }
+
+        @Override
+        public void onAlwaysOnChanged() {
+            final DozeMachine.State state = mMachine.getState();
+            if (!mConfig.alwaysOnEnabled(mUserTracker.getUserId())
+                    && (state == DozeMachine.State.DOZE_AOD
+                            || state == DozeMachine.State.DOZE_AOD_PAUSING
+                            || state == DozeMachine.State.DOZE_AOD_PAUSED)) {
+                mMachine.requestState(DozeMachine.State.DOZE);
+            }
         }
     };
 }

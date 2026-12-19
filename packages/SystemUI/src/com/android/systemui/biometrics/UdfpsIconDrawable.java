@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2026 VoltageOS
+ * Copyright (C) 2025 VoltageOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -19,14 +19,9 @@ package com.android.systemui.biometrics;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
-import android.database.ContentObserver;
 import android.graphics.ColorFilter;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
-import android.net.Uri;
-import android.os.Handler;
-import android.os.Looper;
-import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -34,8 +29,10 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.res.ResourcesCompat;
 
-import com.android.internal.util.voltage.VoltageUtils;
+import com.android.internal.util.rr.Utils;
+import com.android.systemui.Dependency;
 import com.android.systemui.res.R;
+import com.android.systemui.tuner.TunerService;
 
 /**
  * Abstract base class for drawable displayed when the finger is not touching the
@@ -43,26 +40,22 @@ import com.android.systemui.res.R;
  */
 public abstract class UdfpsIconDrawable extends Drawable {
 
-    private final String udfpsResourcesPackage = "com.power.hub.udfps.icons";
+    private static final String UDFPS_ICON = "system:" + Settings.System.UDFPS_ICON;
+    private final String udfpsResourcesPackage = "com.resurrection.udfps.icons";
 
     @NonNull private final Context mContext;
     private Drawable mUdfpsDrawable;
     private Resources udfpsRes;
     private String[] mUdfpsIcons;
 
-    private final ContentObserver mContentObserver = new ContentObserver(
-            new Handler(Looper.getMainLooper())) {
-        @Override
-        public void onChange(boolean selfChange, Uri uri) {
-            int selectedIcon = Settings.System.getIntForUser(mContext.getContentResolver(),
-                    Settings.System.UDFPS_ICON, 0, UserHandle.USER_CURRENT);
+    private final TunerService.Tunable mTunable = (key, newValue) -> {
+        if (UDFPS_ICON.equals(key)) {
+            int selectedIcon = newValue == null ? 0 : Integer.parseInt(newValue);
             if (mUdfpsDrawable != null) {
                 mUdfpsDrawable.setCallback(null);  // Clear previous drawable callback to avoid leaks
                 mUdfpsDrawable = null;
             }
-            mUdfpsDrawable = selectedIcon == 0 ? null
-                    : loadDrawable(udfpsRes, mUdfpsIcons[selectedIcon]);
-            invalidateSelf();
+            mUdfpsDrawable = selectedIcon == 0 ? null : loadDrawable(udfpsRes, mUdfpsIcons[selectedIcon]);
         }
     };
 
@@ -72,20 +65,13 @@ public abstract class UdfpsIconDrawable extends Drawable {
     }
 
     private void init() {
-        if (VoltageUtils.isPackageInstalled(mContext, udfpsResourcesPackage)) {
+        if (Utils.isPackageInstalled(mContext, udfpsResourcesPackage)) {
             try {
                 PackageManager pm = mContext.getPackageManager();
                 udfpsRes = pm.getResourcesForApplication(udfpsResourcesPackage);
                 int res = udfpsRes.getIdentifier("udfps_icons", "array", udfpsResourcesPackage);
                 mUdfpsIcons = udfpsRes.getStringArray(res);
-                Uri uri = Settings.System.getUriFor(Settings.System.UDFPS_ICON);
-                mContext.getContentResolver().registerContentObserver(
-                        uri, false, mContentObserver, UserHandle.USER_CURRENT);
-                // Load initial value
-                int selectedIcon = Settings.System.getIntForUser(mContext.getContentResolver(),
-                        Settings.System.UDFPS_ICON, 0, UserHandle.USER_CURRENT);
-                mUdfpsDrawable = selectedIcon == 0 ? null
-                        : loadDrawable(udfpsRes, mUdfpsIcons[selectedIcon]);
+                Dependency.get(TunerService.class).addTunable(mTunable, UDFPS_ICON);
             } catch (PackageManager.NameNotFoundException e) {
                 Log.e("UdfpsIconDrawable", "UDFPS package not found", e);
             }
@@ -93,7 +79,7 @@ public abstract class UdfpsIconDrawable extends Drawable {
     }
 
     public void destroy() {
-        mContext.getContentResolver().unregisterContentObserver(mContentObserver);
+        Dependency.get(TunerService.class).removeTunable(mTunable);
     }
 
     @Override

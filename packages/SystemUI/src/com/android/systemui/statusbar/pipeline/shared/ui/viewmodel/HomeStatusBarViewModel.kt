@@ -47,6 +47,7 @@ import com.android.systemui.log.table.TableLogBufferFactory
 import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.res.R
+import com.android.systemui.rr.island.IslandRepository
 import com.android.systemui.scene.domain.interactor.SceneInteractor
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.shared.model.Scenes
@@ -67,8 +68,10 @@ import com.android.systemui.statusbar.layout.ui.viewmodel.AppHandlesViewModel
 import com.android.systemui.statusbar.layout.ui.viewmodel.StatusBarBoundsViewModel
 import com.android.systemui.statusbar.layout.ui.viewmodel.StatusBarContentInsetsViewModel
 import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
+import com.android.systemui.statusbar.notification.domain.interactor.HeadsUpNotificationInteractor
 import com.android.systemui.statusbar.notification.icon.domain.interactor.StatusBarNotificationIconsInteractor
 import com.android.systemui.statusbar.notification.shared.StatusBarHeadline
+import com.android.systemui.statusbar.notification.domain.model.TopPinnedState
 import com.android.systemui.statusbar.phone.domain.interactor.DarkIconInteractor
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.phone.domain.interactor.LightsOutInteractor
@@ -206,6 +209,7 @@ interface HomeStatusBarViewModel : Activatable {
     val shouldShowOperatorNameView: Flow<Boolean>
     val isClockVisible: Flow<VisibilityModel>
     val isNotificationIconContainerVisible: Flow<VisibilityModel>
+    val hideStartSideContentForHeadsUp: Flow<Boolean>
 
     /**
      * Pair of (system info visibility, event animation state). The animation state can be used to
@@ -307,6 +311,7 @@ constructor(
     deviceProvisioningInteractor: DeviceProvisioningInteractor,
     private val userLogoutInteractor: UserLogoutInteractor,
     private val scrollToTopInteractor: ScrollToTopInteractor,
+    private val headsUpNotificationInteractor: HeadsUpNotificationInteractor,
 ) : HomeStatusBarViewModel, HydratedActivatable(enableEnqueuedActivations = true) {
 
     val logger = loggerFactory.getOrCreate(logBufferName(thisDisplayId), 60)
@@ -450,8 +455,13 @@ constructor(
                 combine(
                         ongoingActivityChipsViewModel.chips,
                         statusBarVisibilityInteractor.canShowOngoingActivityChips,
-                    ) { chips, canShow ->
-                        ChipsVisibilityModel(chips, areChipsAllowed = canShow)
+                        IslandRepository.claimedChips,
+                    ) { chips, canShow, claimed ->
+                        // RR Island shows these itself.
+                        val shown =
+                            if (claimed.isEmpty()) chips
+                            else chips.copy(active = chips.active.filter { it.key !in claimed })
+                        ChipsVisibilityModel(shown, areChipsAllowed = canShow)
                     }
                     .traceEach(trackGroup(TRACK_GROUP, "chips"), logcat = true) {
                         "Chips[allowed=${it.areChipsAllowed} numChips=${it.chips.active.size}]"
@@ -553,6 +563,11 @@ constructor(
             statusBarVisibilityInteractor.canShowOngoingActivityChips,
         ) { hasChips, canShowChips ->
             hasChips && canShowChips
+        }
+
+    override val hideStartSideContentForHeadsUp: Flow<Boolean> =
+        headsUpNotificationInteractor.statusBarHeadsUpState.map {
+            it is TopPinnedState.Pinned
         }
 
     override val isClockVisible: Flow<VisibilityModel> =

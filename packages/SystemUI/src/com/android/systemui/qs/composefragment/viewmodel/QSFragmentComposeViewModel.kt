@@ -62,6 +62,7 @@ import com.android.systemui.qs.panels.domain.interactor.TileSquishinessInteracto
 import com.android.systemui.qs.panels.ui.viewmodel.InFirstPageViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.MediaInRowInLandscapeViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.QuickQuickSettingsViewModel
+import com.android.systemui.qs.panels.domain.interactor.QsMediaCardInteractor
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.model.Overlays
@@ -119,6 +120,7 @@ constructor(
     private val mediaCarouselInteractor: MediaCarouselInteractor,
     val mediaViewModelFactory: MediaViewModel.Factory,
     shadeStatusBarComponentsInteractor: ShadeStatusBarComponentsInteractor,
+    mediaCardInteractor: QsMediaCardInteractor,
 ) : Dumpable, ExclusiveActivatable() {
 
     val containerViewModel = containerViewModelFactory.create(supportsBrightnessMirroring = true)
@@ -140,6 +142,8 @@ constructor(
         mediaInRowInLandscapeViewModelFactory.create(LOCATION_QQS, qqsMediaUiBehavior)
     private val qsMediaInRowViewModel =
         mediaInRowInLandscapeViewModelFactory.create(LOCATION_QS, qsMediaUiBehavior)
+
+    private val mediaCardShown = mediaCardInteractor.cardShown
 
     private val hydrator = Hydrator("QSFragmentComposeViewModel.hydrator", tableLogBuffer)
 
@@ -301,7 +305,21 @@ constructor(
         get() = containerViewModel.brightnessSliderViewModel.showMirror
 
     val isBrightnessSliderVisible: Boolean
-        get() = containerViewModel.isBrightnessSliderVisible
+        get() = containerViewModel.isBrightnessSliderVisible && !brightnessInGrid
+
+    val brightnessInGrid by
+        hydrator.hydratedStateOf(
+            traceName = "brightnessInGrid",
+            initialValue = false,
+            source = mediaCardInteractor.brightnessInGrid,
+        )
+
+    val volumeInGrid by
+        hydrator.hydratedStateOf(
+            traceName = "volumeInGrid",
+            initialValue = false,
+            source = mediaCardInteractor.volumeInGrid,
+        )
 
     // The initial values in these two are not meaningful. The flow will emit on start the correct
     // values. This is because we need to lazily fetch them after initMediaHosts.
@@ -311,7 +329,12 @@ constructor(
             initialValue = usingMedia,
             source =
                 if (usingMedia) {
-                    mediaHostVisible(qqsMediaHost, qqsMediaUiBehavior, mediaCarouselInteractor)
+                    combine(
+                        mediaHostVisible(qqsMediaHost, qqsMediaUiBehavior, mediaCarouselInteractor),
+                        mediaCardShown,
+                    ) { visible, shown ->
+                        visible && shown
+                    }
                 } else {
                     flowOf(false)
                 },
@@ -326,7 +349,12 @@ constructor(
             initialValue = usingMedia,
             source =
                 if (usingMedia) {
-                    mediaHostVisible(qsMediaHost, qsMediaUiBehavior, mediaCarouselInteractor)
+                    combine(
+                        mediaHostVisible(qsMediaHost, qsMediaUiBehavior, mediaCarouselInteractor),
+                        mediaCardShown,
+                    ) { visible, shown ->
+                        visible && shown
+                    }
                 } else {
                     flowOf(false)
                 },
@@ -463,6 +491,15 @@ constructor(
             else -> panelExpansionFraction
         }
     }
+
+    /** How far the collapsed panel has come in while the shade opens, 0 to 1. */
+    val motionOpenProgress: Float
+        get() =
+            when {
+                isTransitioningToFullShade -> minOf(squishinessFraction, lockscreenToShadeProgress)
+                isKeyguardState -> 1f
+                else -> minOf(squishinessFraction, panelExpansionFraction)
+            }
 
     private val isInBouncerTransit by
         hydrator.hydratedStateOf(

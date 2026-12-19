@@ -89,6 +89,15 @@ interface ShadeRepository {
      */
     @Deprecated("Use ShadeInteractor instead") val legacyQsTracking: StateFlow<Boolean>
 
+    /** Where across the screen the last shade or QS drag began, 0 at the left edge to 1 at the right. */
+    val legacyPullX: StateFlow<Float>
+
+    /** How far, in pixels, a drag has pulled a fully expanded QS panel past its end. */
+    val legacyQsOverPull: StateFlow<Float>
+
+    /** Whether QS stretches when it is pulled past its end, so the shade lets it take such drags. */
+    val legacyQsStretch: StateFlow<Boolean>
+
     /**
      * NotificationPanelViewController.mPanelExpanded as a flow. This value is true whenever the
      * expansion fraction is greater than zero or NPVC is about to accept an input transfer from the
@@ -152,6 +161,12 @@ interface ShadeRepository {
 
     /** Sets whether the user is moving the shade with a pointer */
     @Deprecated("Use ShadeInteractor instead") fun setLegacyShadeTracking(tracking: Boolean)
+
+    fun setLegacyPullX(x: Float)
+
+    fun setLegacyQsOverPull(pull: Float)
+
+    fun setLegacyQsStretch(stretch: Boolean)
 
     /** Sets whether the user is moving the shade with a pointer, on lockscreen only */
     @Deprecated("Use ShadeInteractor instead")
@@ -291,6 +306,27 @@ constructor(@Background val backgroundScope: CoroutineScope, dumpManager: DumpMa
     @Deprecated("Should only be called by NPVC and tests")
     override fun setLegacyShadeTracking(tracking: Boolean) {
         _legacyShadeTracking.value = tracking
+    }
+
+    private val _legacyPullX = MutableStateFlow(0.5f)
+    override val legacyPullX: StateFlow<Float> = _legacyPullX.asStateFlow()
+
+    override fun setLegacyPullX(x: Float) {
+        _legacyPullX.value = x.coerceIn(0f, 1f)
+    }
+
+    private val _legacyQsOverPull = MutableStateFlow(0f)
+    override val legacyQsOverPull: StateFlow<Float> = _legacyQsOverPull.asStateFlow()
+
+    override fun setLegacyQsOverPull(pull: Float) {
+        _legacyQsOverPull.value = pull.coerceAtLeast(0f)
+    }
+
+    private val _legacyQsStretch = MutableStateFlow(false)
+    override val legacyQsStretch: StateFlow<Boolean> = _legacyQsStretch.asStateFlow()
+
+    override fun setLegacyQsStretch(stretch: Boolean) {
+        _legacyQsStretch.value = stretch
     }
 
     private val _legacyIsClosing = MutableStateFlow(false)

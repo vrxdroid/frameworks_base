@@ -58,11 +58,11 @@ import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.os.Trace;
 import android.os.UserHandle;
+import android.provider.Settings;
 import android.service.dreams.IDreamManager;
 import android.service.notification.StatusBarNotification;
 import android.util.ArraySet;
 import android.util.DisplayMetrics;
-import android.util.DisplayUtils;
 import android.util.EventLog;
 import android.util.IndentingPrintWriter;
 import android.util.Log;
@@ -74,13 +74,12 @@ import android.view.SurfaceControl;
 import android.view.ThreadedRenderer;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.ViewParent;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.DateTimeView;
-import android.window.IRemoteTransition;
 import android.widget.FrameLayout;
+import android.window.IRemoteTransition;
 
 import androidx.annotation.NonNull;
 import androidx.lifecycle.Lifecycle;
@@ -93,6 +92,7 @@ import com.android.internal.logging.UiEventLogger;
 import com.android.internal.logging.UiEventLoggerImpl;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.internal.statusbar.IStatusBarService;
+import com.android.internal.widget.LockPatternUtils;
 import com.android.keyguard.AuthKeyguardMessageArea;
 import com.android.keyguard.KeyguardUpdateMonitor;
 import com.android.keyguard.KeyguardUpdateMonitorCallback;
@@ -122,6 +122,9 @@ import com.android.systemui.dagger.qualifiers.Main;
 import com.android.systemui.dagger.qualifiers.UiBackground;
 import com.android.systemui.demomode.DemoMode;
 import com.android.systemui.demomode.DemoModeController;
+import com.android.systemui.dt2s.DoubleTapToSleepController;
+import com.android.systemui.edgelight.EdgeLightViewController;
+import com.android.systemui.charging.ChargingAnimationViewController;
 import com.android.systemui.emergency.EmergencyGesture;
 import com.android.systemui.emergency.EmergencyGestureModule.EmergencyGestureIntentFactory;
 import com.android.systemui.fragments.ExtensionFragmentListener;
@@ -133,7 +136,6 @@ import com.android.systemui.keyguard.KeyguardViewMediator;
 import com.android.systemui.keyguard.ScreenLifecycle;
 import com.android.systemui.keyguard.WakefulnessLifecycle;
 import com.android.systemui.log.SessionTracker;
-import com.android.systemui.media.MediaViewController;
 import com.android.systemui.media.NotificationMediaManager;
 import com.android.systemui.navigationbar.NavigationBarController;
 import com.android.systemui.navigationbar.views.NavigationBarView;
@@ -147,7 +149,6 @@ import com.android.systemui.plugins.PluginManager;
 import com.android.systemui.plugins.qs.QS;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.power.domain.interactor.PowerInteractor;
-import com.android.systemui.pulse.PulseViewController;
 import com.android.systemui.qs.composefragment.QSFragmentCompose;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.domain.interactor.WindowRootViewVisibilityInteractor;
@@ -192,14 +193,11 @@ import com.android.systemui.statusbar.notification.stack.NotificationStackScroll
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayoutController;
 import com.android.systemui.statusbar.phone.dagger.StatusBarPhoneModule;
 import com.android.systemui.statusbar.policy.BatteryController;
-import com.android.systemui.statusbar.policy.BurnInProtectionController;
 import com.android.systemui.statusbar.policy.ConfigurationController;
 import com.android.systemui.statusbar.policy.ConfigurationController.ConfigurationListener;
 import com.android.systemui.statusbar.policy.DeviceProvisionedController;
 import com.android.systemui.statusbar.policy.DeviceProvisionedController.DeviceProvisionedListener;
 import com.android.systemui.statusbar.policy.ExtensionController;
-import com.android.systemui.statusbar.policy.FlashlightController;
-import com.android.systemui.statusbar.policy.GameSpaceManager;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.statusbar.policy.UserInfoControllerImpl;
 import com.android.systemui.surfaceeffects.core.ripple.RippleShader.RippleShape;
@@ -330,11 +328,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         mLaunchEmergencyActionWhenFinishedWaking = launch;
     }
 
-    /** */
-    public void toggleCameraFlash() {
-        mCommandQueueCallbacks.toggleCameraFlash();
-    }
-
     /**
      * The {@link StatusBarState} of the status bar.
      */
@@ -417,10 +410,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
     private final WallpaperManager mWallpaperManager;
     private final UserTracker mUserTracker;
     private final ActivityStarter mActivityStarter;
-    private final MediaViewController mMediaViewController;
-    private final PulseViewController mPulseViewController;
-
-    private GameSpaceManager mGameSpaceManager;
+    private final EdgeLightViewController mEdgeLightViewController;
+    private final ChargingAnimationViewController mChargingAnimationViewController;
 
     private final DisplayMetrics mDisplayMetrics;
 
@@ -446,9 +437,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
     private final Executor mUiBgExecutor;
 
     protected boolean mDozing;
-
-    private float mLastExpansionFraction = 0f;
-
     boolean mCloseQsBeforeScreenOff;
 
     private final NotificationMediaManager mMediaManager;
@@ -472,7 +460,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
     private boolean mIsLaunchingActivityOverLockscreen;
     private boolean mDismissingShadeForActivityLaunch;
 
-    private FlashlightController mFlashlightController;
     private final LifecycleRegistry mLifecycle = new LifecycleRegistry(this);
     protected final BatteryController mBatteryController;
     private UiModeManager mUiModeManager;
@@ -511,6 +498,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
     private final Lazy<NotificationShadeDepthController> mNotificationShadeDepthControllerLazy;
     private final Optional<Bubbles> mBubblesOptional;
     private final Lazy<NoteTaskController> mNoteTaskControllerLazy;
+    private final Lazy<DoubleTapToSleepController> mDoubleTapToSleepControllerLazy;
     private final Optional<StartingSurface> mStartingSurfaceOptional;
 
     private final ActivityIntentHelper mActivityIntentHelper;
@@ -527,8 +515,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
     private final EmergencyGestureIntentFactory mEmergencyGestureIntentFactory;
 
     private final QuickAccessWalletController mWalletController;
-
-    private final BurnInProtectionController mBurnInProtectionController;
 
     /**
      * Public constructor for CentralSurfaces.
@@ -575,11 +561,11 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             SysuiStatusBarStateController statusBarStateController,
             Optional<Bubbles> bubblesOptional,
             Lazy<NoteTaskController> noteTaskControllerLazy,
+            Lazy<DoubleTapToSleepController> doubleTapToSleepControllerLazy,
             DeviceProvisionedController deviceProvisionedController,
             NavigationBarController navigationBarController,
             AccessibilityFloatingMenuController accessibilityFloatingMenuController,
             Lazy<AssistManager> assistManagerLazy,
-            FlashlightController flashlightController,
             // TODO: b/374267505 - Decouple the config change needed for shade window classes from
             //  the one for other windows.
             ConfigurationController configurationController,
@@ -638,9 +624,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             WindowManager windowManager,
             WindowManagerProvider windowManagerProvider,
             SessionTracker sessionTracker,
-            MediaViewController mediaViewController,
-            PulseViewController pulseViewController,
-            BurnInProtectionController burnInProtectionController
+            EdgeLightViewController edgeLightViewController,
+            ChargingAnimationViewController chargingAnimationViewController
     ) {
         mContext = context;
         mNotificationsController = notificationsController;
@@ -680,11 +665,11 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         mStatusBarStateController = statusBarStateController;
         mBubblesOptional = bubblesOptional;
         mNoteTaskControllerLazy = noteTaskControllerLazy;
+        mDoubleTapToSleepControllerLazy = doubleTapToSleepControllerLazy;
         mDeviceProvisionedController = deviceProvisionedController;
         mNavigationBarController = navigationBarController;
         mAccessibilityFloatingMenuController = accessibilityFloatingMenuController;
         mAssistManagerLazy = assistManagerLazy;
-        mFlashlightController = flashlightController;
         mConfigurationController = configurationController;
         mNotificationShadeWindowController = notificationShadeWindowController;
         mTopUiController = topUiController;
@@ -724,6 +709,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         mAlternateBouncerInteractor = alternateBouncerInteractor;
         mUserTracker = userTracker;
         mActivityStarter = activityStarter;
+        mEdgeLightViewController = edgeLightViewController;
+        mChargingAnimationViewController = chargingAnimationViewController;
         mBrightnessMirrorShowingRepository = brightnessMirrorShowingRepository;
         if (!SceneContainerFlag.isEnabled()) {
             mGlanceableHubContainerController = glanceableHubContainerController;
@@ -732,7 +719,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         }
         mEmergencyGestureIntentFactory = emergencyGestureIntentFactory;
         mWalletController = walletController;
-        mBurnInProtectionController = burnInProtectionController;
 
         mLockscreenShadeTransitionController = lockscreenShadeTransitionController;
         mStartingSurfaceOptional = startingSurfaceOptional;
@@ -747,7 +733,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
 
         mActivityIntentHelper = new ActivityIntentHelper(mContext);
         mActivityTransitionAnimator = activityTransitionAnimator;
-        mGameSpaceManager = new GameSpaceManager(mContext, mKeyguardStateController);
 
         // TODO(b/190746471): Find a better home for this.
         DateTimeView.setReceiverHandler(timeTickHandler);
@@ -765,8 +750,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         mWindowManager = windowManager;
         mWindowManagerProvider = windowManagerProvider;
         mSessionTracker = sessionTracker;
-        mMediaViewController = mediaViewController;
-        mPulseViewController = pulseViewController;
     }
 
     private void initBubbles(Bubbles bubbles) {
@@ -774,6 +757,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
                 mContext.getMainExecutor().execute(() -> {
                     updateScrimController();
                     mNoteTaskControllerLazy.get().onBubbleExpandChanged(isExpanding, key);
+                    mDoubleTapToSleepControllerLazy.get().onBubbleExpandChanged(isExpanding);
                 });
         bubbles.setExpandListener(listener);
     }
@@ -907,77 +891,35 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
                 (requestTopUi, componentTag) -> mMainExecutor.execute(
                         () -> mTopUiController.setRequestTopUi(requestTopUi, componentTag)
                 )));
-        attachCustomOverlays();
+        attachEdgeLight();
+        attachChargingAnimation();
     }
 
-    private ViewGroup getScrimOverlayContainer() {
-        ViewGroup root = (ViewGroup) getNotificationShadeWindowView();
-
-        FrameLayout container = root.findViewById(R.id.custom_overlay_container);
-        if (container != null) {
-            return container;
+    private void attachChargingAnimation() {
+        View chargingView = mChargingAnimationViewController.getChargingView();
+        if (chargingView.getParent() instanceof ViewGroup) {
+            ((ViewGroup) chargingView.getParent()).removeView(chargingView);
         }
-
-        container = new FrameLayout(mContext);
-        container.setId(R.id.custom_overlay_container);
-        container.setLayoutParams(new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-
-        root.addView(container, getScrimOverlayIndex(root));
-
-        return container;
+        ViewGroup root = getNotificationShadeWindowView();
+        int edge = root.indexOfChild(mEdgeLightViewController.getEdgeLightView());
+        root.addView(chargingView, Math.max(edge, 0) + 1, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
-    private int getScrimOverlayIndex(ViewGroup root) {
-        boolean anchorIsScrim = false;
-        View anchor = root.findViewById(R.id.notification_container_parent);
-        if (anchor == null) {
-            anchor = root.findViewById(R.id.scrim_behind);
-            anchorIsScrim = true;
+    /** Puts the edge light under the lock screen views, where Evolution X keeps it. */
+    private void attachEdgeLight() {
+        View edgeLight = mEdgeLightViewController.getEdgeLightView();
+        if (edgeLight.getParent() instanceof ViewGroup) {
+            ((ViewGroup) edgeLight.getParent()).removeView(edgeLight);
         }
-
-        while (anchor != null && anchor.getParent() != root) {
-            ViewParent parent = anchor.getParent();
-            anchor = (parent instanceof View) ? (View) parent : null;
-        }
-
-        if (anchor == null) {
-            return 0;
-        }
-
-        int index = root.indexOfChild(anchor);
-        if (index < 0) {
-            return 0;
-        }
-
-        return anchorIsScrim ? Math.min(index + 1, root.getChildCount()) : index;
-    }
-
-    private void attachCustomOverlays() {
-        ViewGroup overlay = getScrimOverlayContainer();
-
-        detachFromParent(mMediaViewController.getMediaArtScrim());
-        detachFromParent(mPulseViewController.getPulseView());
-
-        overlay.addView(mMediaViewController.getMediaArtScrim(),
-                new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        overlay.addView(mPulseViewController.getPulseView(),
-                new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        overlay.setClipChildren(false);
-        overlay.setClipToPadding(false);
-    }
-
-    private static void detachFromParent(View v) {
-        if (v == null) return;
-        final ViewParent p = v.getParent();
-        if (p instanceof ViewGroup) {
-            ((ViewGroup) p).removeView(v);
-        }
+        ViewGroup root = getNotificationShadeWindowView();
+        // Right above the light reveal scrim: it stays black while dozing and hid the light.
+        // The lock screen and the pulsing notification still draw over it.
+        int reveal = root.indexOfChild(root.findViewById(R.id.light_reveal_scrim));
+        int index = reveal >= 0 ? reveal + 1
+                : Math.max(root.indexOfChild(root.findViewById(R.id.scrim_in_front)) - 3, 0);
+        root.addView(edgeLight, index, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     }
 
     @VisibleForTesting
@@ -1199,18 +1141,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
      * keyguard.
      */
     private void dispatchPanelExpansionForKeyguardDismiss(float fraction, boolean trackingTouch) {
-        // If we're expanding the panel right after dismissing keyguard, the unlock animation
-        // might still be running and the panel background will remain transparent until it's
-        // completed (~0.5s). To prevent this, cancel the unlock animation as soon as we start
-        // expanding.
-        if (mLastExpansionFraction == 0f && fraction > 0f && !mKeyguardStateController.isShowing()
-                && mKeyguardViewMediator.isAnimatingBetweenKeyguardAndSurfaceBehind()) {
-            Log.i(TAG, "cancelling kg exit anim, panel expanding fraction=" + fraction
-                    + " mLastExpansionFraction=" + mLastExpansionFraction);
-            mKeyguardViewMediator.cancelKeyguardExitAnimation();
-            return;
-        }
-
         // Things that mean we're not swiping to dismiss the keyguard, and should ignore this
         // expansion:
         // - Keyguard isn't even visible.
@@ -1263,8 +1193,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
                 getShadeViewController().updateSystemUiStateFlags();
             }
         }
-
-        mLastExpansionFraction = fraction;
     }
 
     @NonNull
@@ -1278,6 +1206,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         IntentFilter filter = new IntentFilter();
         filter.addAction(Intent.ACTION_CLOSE_SYSTEM_DIALOGS);
         filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(lineageos.content.Intent.ACTION_SCREEN_CAMERA_GESTURE);
         Executor executor;
         if (BroadcastDispatcherCustomExecutor.isEnabled()) {
             executor = mMainExecutor;
@@ -1286,7 +1215,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         }
         mBroadcastDispatcher.registerReceiver(
                 mBroadcastReceiver, filter, executor, UserHandle.ALL);
-        mGameSpaceManager.observe();
     }
 
     protected QS createDefaultQSFragment() {
@@ -1467,11 +1395,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         mHeadsUpManager.releaseAllImmediately("CentralSurfacesImpl");
     }
 
-    @Override
-    public void toggleSettingsPanel() {
-        mCommandQueueCallbacks.toggleSettingsPanel();
-    }
-
     private void onExpandedInvisible() {
         setInteracting(StatusBarManager.WINDOW_STATUS_BAR, false);
         if (!mNotificationActivityStarterLazy.get().isCollapsingToShowActivityOverLockscreen()) {
@@ -1608,10 +1531,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             mLightBarController.dump(pw, args);
         }
 
-        if (mFlashlightController != null) {
-            mFlashlightController.dump(pw, args);
-        }
-
         pw.println("SharedPreferences:");
         for (Map.Entry<String, ?> entry : Prefs.getAll(mContext).entrySet()) {
             pw.print("  "); pw.print(entry.getKey()); pw.print("="); pw.println(entry.getValue());
@@ -1696,6 +1615,20 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
                 }
                 finishBarAnimations();
                 mNotificationsController.resetUserExpandedStates();
+            } else if (lineageos.content.Intent.ACTION_SCREEN_CAMERA_GESTURE.equals(action)) {
+                boolean userSetupComplete = Settings.Secure.getInt(mContext.getContentResolver(),
+                        Settings.Secure.USER_SETUP_COMPLETE, 0) != 0;
+                if (!userSetupComplete) {
+                    if (DEBUG) Log.d(TAG, String.format(
+                            "userSetupComplete = %s, ignoring camera launch gesture.",
+                            userSetupComplete));
+                    return;
+                }
+
+                // This gets executed before we will show Keyguard, so post it in order that the
+                // state is correct.
+                mMainExecutor.execute(() -> mCommandQueueCallbacks.onCameraLaunchGestureDetected(
+                        StatusBarManager.CAMERA_LAUNCH_SOURCE_SCREEN_GESTURE));
             }
             Trace.endSection();
         }
@@ -1713,11 +1646,8 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             mStatusBarKeyguardViewManager.updateResources();
         }
 
-        final float scaleFactor = DisplayUtils.getScaleFactor(mContext);
-        int positionY = (int) (scaleFactor * mContext.getResources().getDimensionPixelSize(
-                R.dimen.physical_power_button_center_screen_location_y));
-
-        mPowerButtonReveal = new PowerButtonReveal(positionY);
+        mPowerButtonReveal = new PowerButtonReveal(mContext.getResources().getDimensionPixelSize(
+                com.android.systemui.res.R.dimen.physical_power_button_center_screen_location_y));
     }
 
     private void logStateToEventlog() {
@@ -2218,8 +2148,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
 
             updateNotificationPanelTouchState();
             getNotificationShadeWindowViewController().cancelCurrentTouch();
-            mBurnInProtectionController.stopShiftTimer();
-
             if (mLaunchCameraOnFinishedGoingToSleep) {
                 mLaunchCameraOnFinishedGoingToSleep = false;
 
@@ -2354,7 +2282,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
                 }
             }
             updateScrimController();
-            mBurnInProtectionController.startShiftTimer();
         }
     };
 
@@ -2636,11 +2563,6 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         return isBouncerShowing() && mStatusBarKeyguardViewManager.primaryBouncerNeedsScrimming();
     }
 
-    @Override
-    public GameSpaceManager getGameSpaceManager() {
-        return mGameSpaceManager;
-    }
-
     // End Extra BaseStatusBarMethods.
 
     private final KeyguardUpdateMonitorCallback mUpdateCallback =
@@ -2659,6 +2581,12 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             new FalsingManager.FalsingBeliefListener() {
                 @Override
                 public void onFalse() {
+                    // Knock Code is entered by tapping, and falsing reads those taps as accidental
+                    if (mStatusBarKeyguardViewManager.isBouncerShowing()
+                            && new LockPatternUtils(mContext).isKnockCodeEnabled(
+                                    mLockscreenUserManager.getCurrentUserId())) {
+                        return;
+                    }
                     // Hides quick settings, bouncer, and quick-quick settings.
                     mStatusBarKeyguardViewManager.reset(true, /* isFalsingReset= */true);
                 }

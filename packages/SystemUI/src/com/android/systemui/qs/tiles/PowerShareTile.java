@@ -23,16 +23,13 @@ import android.content.Intent;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.RemoteException;
 import android.os.ServiceManager;
-import android.os.ServiceSpecificException;
 import android.service.quicksettings.Tile;
 import android.util.Log;
 
 import androidx.annotation.Nullable;
 
 import com.android.internal.logging.MetricsLogger;
-import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.systemui.animation.Expandable;
 import com.android.systemui.dagger.qualifiers.Background;
 import com.android.systemui.dagger.qualifiers.Main;
@@ -46,6 +43,8 @@ import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.policy.BatteryController;
+
+import org.lineageos.internal.logging.LineageMetricsLogger;
 
 import vendor.lineage.powershare.IPowerShare;
 
@@ -126,7 +125,7 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
         if (mBatteryController.isPowerSave()) {
             try {
                 mPowerShare.setEnabled(false);
-            } catch (RemoteException | ServiceSpecificException ex) {
+            } catch (Exception ex) {
                 ex.printStackTrace();
             }
         }
@@ -137,14 +136,20 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
             } else {
                 mNotificationManager.cancel(NOTIFICATION_ID);
             }
-        } catch (RemoteException | ServiceSpecificException ex) {
+        } catch (Exception ex) {
             ex.printStackTrace();
         }
     }
 
     @Override
     public boolean isAvailable() {
-        return mPowerShare != null;
+        try {
+            // Will throw NPE or some other exception if HAL is either missing or broken.
+            mPowerShare.isEnabled();
+            return true;
+        } catch (Exception ex) {
+            return false;
+        }
     }
 
     @Override
@@ -159,7 +164,7 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
         try {
             mPowerShare.setEnabled(!mPowerShare.isEnabled());
             refreshState();
-        } catch (RemoteException | ServiceSpecificException ex) {
+        } catch (Exception ex) {
             ex.printStackTrace();
         }
     }
@@ -189,14 +194,13 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
         }
 
         if (mIcon == null) {
-            mIcon = maybeLoadResourceIcon(
-                    R.drawable.ic_qs_powershare);
+            mIcon = maybeLoadResourceIcon(R.drawable.ic_qs_powershare);
         }
         state.icon = mIcon;
         state.hasLongClickEffect = false;
         try {
             state.value = mPowerShare.isEnabled();
-        } catch (RemoteException | ServiceSpecificException ex) {
+        } catch (Exception ex) {
             state.value = false;
             ex.printStackTrace();
         }
@@ -213,7 +217,7 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
 
     @Override
     public int getMetricsCategory() {
-        return MetricsEvent.VOLTAGE;
+        return LineageMetricsLogger.TILE_POWERSHARE;
     }
 
     @Override
@@ -235,7 +239,7 @@ public class PowerShareTile extends QSTileImpl<BooleanState>
     private int getMinBatteryLevel() {
         try {
             return mPowerShare.getMinBattery();
-        } catch (RemoteException | ServiceSpecificException ex) {
+        } catch (Exception ex) {
             ex.printStackTrace();
         }
 

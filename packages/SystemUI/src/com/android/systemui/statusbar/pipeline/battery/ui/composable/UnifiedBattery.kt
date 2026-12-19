@@ -17,10 +17,16 @@
 package com.android.systemui.statusbar.pipeline.battery.ui.composable
 
 import android.graphics.Rect
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.runtime.collectAsState
+import com.android.systemui.rr.battery.NeonRingPrefs
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +41,7 @@ import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.inset
@@ -50,13 +57,15 @@ import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.util.fastFirstOrNull
 import com.android.systemui.common.ui.compose.load
 import com.android.systemui.compose.modifiers.sysuiResTag
@@ -66,9 +75,12 @@ import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryColors
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryFrame
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryGlyph
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.PathSpec
+import com.android.systemui.statusbar.pipeline.battery.shared.ui.tinted
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.shared.ui.view.StatusBarIconColor
 import kotlin.math.ceil
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 /**
  * Draws a battery directly on to a [Canvas]. The canvas is scaled to fill its container, and the
@@ -174,14 +186,18 @@ fun UnifiedBattery(
     viewModel: BatteryViewModel,
     isDarkProvider: () -> IsAreaDark,
     modifier: Modifier,
+    place: Int = 0,
 ) {
     var bounds by remember { mutableStateOf(Rect()) }
+    val iconColors by StatusBarIconColor.colors.collectAsState()
 
     val colorProvider = {
-        if (isDarkProvider().isDarkTheme(bounds)) {
-            viewModel.colorProfile.dark
+        val dark = isDarkProvider().isDarkTheme(bounds)
+        val colors = if (dark) viewModel.colorProfile.dark else viewModel.colorProfile.light
+        if (iconColors.colors(StatusBarIconColor.BATTERY or place)) {
+            colors.tinted(Color(iconColors.color(dark)), iconColors.stateColors)
         } else {
-            viewModel.colorProfile.light
+            colors
         }
     }
 
@@ -232,7 +248,27 @@ fun BatteryLayout(
                     modifier = Modifier.layoutId(BatteryMeasurePolicy.LayoutId.FrameCircle),
                     contentDescription = contentDescription,
                 )
-            } else if (iconStyle == BatteryRepository.ICON_STYLE_TEXT) {
+            } else if (iconStyle == BatteryRepository.ICON_STYLE_NEON_RING) {
+                NeonRingBattery(
+                    attr = attribution,
+                    levelProvider = levelProvider,
+                    showLevelProvider = showLevelProvider,
+                    colorsProvider = colorsProvider,
+                    modifier = Modifier.layoutId(BatteryMeasurePolicy.LayoutId.FrameCircle),
+                    contentDescription = contentDescription,
+                )
+            } else if (iconStyle == BatteryRepository.ICON_STYLE_PILL) {
+                PillBattery(
+                    attr = attribution,
+                    levelProvider = levelProvider,
+                    colorsProvider = colorsProvider,
+                    modifier = Modifier.layoutId(BatteryMeasurePolicy.LayoutId.Frame),
+                    contentDescription = contentDescription,
+                )
+            } else if (
+                iconStyle == BatteryRepository.ICON_STYLE_TEXT ||
+                    iconStyle == BatteryRepository.ICON_STYLE_BIG_PERCENT
+            ) {
                 // Empty on purpose
             } else {
                 BatteryBody(
@@ -447,7 +483,9 @@ fun CircleBatteryBody(
         // Draw colored arc representing charge level
         if (level != null && level > 0) {
             drawArc(
-                if (attr is BatteryGlyph.Bolt || attr is BatteryGlyph.Defend) {
+                if (!colors.stateColors) {
+                    colors.attribution
+                } else if (attr is BatteryGlyph.Bolt || attr is BatteryGlyph.Defend) {
                     BatteryColors.DarkTheme.Charging.fill
                 } else if (attr is BatteryGlyph.Plus) {
                     BatteryColors.DarkTheme.PowerSave.fill
@@ -474,7 +512,10 @@ fun CircleBatteryBody(
             )
         }
 
-        if (attr != null) {
+        if (showLevel && level != null) {
+            // RR: the level stays inside while charging too; the arc color shows the state.
+            drawRingLevel(textMeasurer, level, colors.attribution, size.height - strokeWidth * 2f)
+        } else if (attr != null) {
             // Draw attribution
             inset(strokeWidth * 2f) {
                 val attrScale = attr.scaleTo(size.width, size.height)
@@ -495,27 +536,187 @@ fun CircleBatteryBody(
                     drawPath(attr.path, colors.attribution)
                 }
             }
-        } else if (showLevel && level != null && level < 100) {
-            // Draw charge level
-            val textLayoutResult =
-                textMeasurer.measure(
-                    text = level.toString(),
-                    style =
-                        TextStyle(
-                            color = colors.attribution,
-                            fontSize = 6.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                )
+        }
+    }
+}
 
-            drawText(
-                textLayoutResult = textLayoutResult,
-                topLeft =
-                    Offset(
-                        size.width / 2 - textLayoutResult.size.width / 2f,
-                        size.height / 2 - textLayoutResult.size.height / 2f,
-                    ),
-            )
+/**
+ * RR neon ring: the level as a glowing arc, with a spark circling while charging. By level it's the
+ * accent, red at 20% and under (pulsing under 10%) and amber in Battery Saver; it can also stay in
+ * the accent or follow the status bar like the stock icon. NeonRingPrefs holds the options.
+ */
+@Composable
+fun NeonRingBattery(
+    attr: BatteryGlyph?,
+    levelProvider: () -> Int?,
+    showLevelProvider: () -> Boolean,
+    colorsProvider: () -> BatteryColors,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "",
+) {
+    val context = LocalContext.current
+    val prefs by NeonRingPrefs.state(context).collectAsState()
+    val accentDark = Color(context.getColor(android.R.color.system_accent1_300))
+    val accentLight = Color(context.getColor(android.R.color.system_accent1_600))
+    val low = Color(0xFFFF3030)
+    val saver = Color(0xFFFFB02E)
+    val textMeasurer = rememberTextMeasurer()
+    val charging = attr is BatteryGlyph.Bolt || attr is BatteryGlyph.Defend
+    // Each runs only while it shows
+    val spin = if (charging && prefs.spark) neonRingSpin() else null
+    val pulse = if (!charging && (levelProvider() ?: 100) < 10) neonRingPulse() else null
+    Canvas(modifier = modifier, contentDescription = contentDescription) {
+        val level = levelProvider()
+        val colors = colorsProvider()
+        // Dark icons mean a light status bar: a deeper accent and a darker track.
+        val lightBar = colors is BatteryColors.LightTheme
+        val accent = if (lightBar) accentLight else accentDark
+        // Thin enough that the glow leaves room for the level inside.
+        val stroke = size.height / 9f
+        val radius = size.height / 2f - stroke * 1.1f
+        val center = Offset(size.width / 2, size.height / 2)
+        val color = when (prefs.color) {
+            NeonRingPrefs.COLOR_WHITE -> colors.attribution
+            NeonRingPrefs.COLOR_ACCENT -> accent
+            else -> when {
+                attr is BatteryGlyph.Plus -> saver
+                level != null && level <= 20 -> low
+                else -> accent
+            }
+        }
+        val alpha = pulse?.value ?: 1f
+        val track = if (lightBar) colors.attribution.copy(alpha = 0.28f) else colors.backgroundOnly
+        drawCircle(track, radius, center, style = Stroke(stroke))
+        if (level != null && level > 0) {
+            val topLeft = Offset(center.x - radius, center.y - radius)
+            val arc = Size(radius * 2, radius * 2)
+            drawArc(color.copy(alpha = (if (lightBar) 0.2f else 0.35f) * alpha), 270f,
+                3.6f * level, false, topLeft, arc,
+                style = Stroke(stroke * 2f, cap = StrokeCap.Round))
+            drawArc(color.copy(alpha = alpha), 270f, 3.6f * level, false, topLeft, arc,
+                style = Stroke(stroke, cap = StrokeCap.Round))
+        }
+        if (showLevelProvider() && level != null) {
+            drawRingLevel(textMeasurer, level, colors.attribution, size.height - stroke * 4.4f)
+        }
+        if (spin != null) {
+            val a = Math.toRadians((spin.value - 90f).toDouble())
+            drawCircle(if (lightBar) colors.attribution else Color.White, stroke * 0.75f,
+                Offset(center.x + radius * kotlin.math.cos(a).toFloat(),
+                    center.y + radius * kotlin.math.sin(a).toFloat()))
+        }
+    }
+}
+
+/**
+ * Where the neon ring's spark is around the ring, in degrees. It moves in steps, 30 a second:
+ * every new value draws the status bar again, and with it whatever glass is on screen, which on
+ * every frame was most of what the phone drew while it charged.
+ */
+@Composable
+private fun neonRingSpin(): State<Float> {
+    val spin = remember { mutableFloatStateOf(0f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(33)
+            spin.floatValue = (spin.floatValue + SPARK_STEP) % 360f
+        }
+    }
+    return spin
+}
+
+/** How bright the neon ring is as it pulses on a low battery, a step a second. */
+@Composable
+private fun neonRingPulse(): State<Float> {
+    val pulse = remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000)
+            pulse.floatValue = if (pulse.floatValue == 1f) 0.4f else 1f
+        }
+    }
+    return pulse
+}
+
+// 48 steps to a turn of 1.6 s: 30 a second
+private const val SPARK_STEP = 7.5f
+
+/** RR: the circle styles draw larger than the stock body so the level fits inside. */
+const val CIRCLE_BATTERY_SCALE = 1.35f
+
+fun isCircleBatteryStyle(style: Int): Boolean =
+    style == BatteryRepository.ICON_STYLE_CIRCLE ||
+        style == BatteryRepository.ICON_STYLE_CIRCLE_DOTTED ||
+        style == BatteryRepository.ICON_STYLE_NEON_RING
+
+/** The level centered in a ring whose inside is [inner] px across, shrunk to fit "100". */
+private fun DrawScope.drawRingLevel(
+    measurer: TextMeasurer,
+    level: Int,
+    color: Color,
+    inner: Float,
+) {
+    val text = level.toString()
+    fun measure(px: Float) =
+        measurer.measure(
+            text = text,
+            style =
+                TextStyle(
+                    color = color,
+                    fontSize = px.toSp(),
+                    fontWeight = FontWeight.Bold,
+                    platformStyle = PlatformTextStyle(includeFontPadding = false),
+                    lineHeightStyle =
+                        LineHeightStyle(
+                            alignment = LineHeightStyle.Alignment.Center,
+                            trim = LineHeightStyle.Trim.Both,
+                        ),
+                ),
+        )
+    val px = inner * 0.6f
+    var layout = measure(px)
+    val maxWidth = inner * 0.9f
+    if (layout.size.width > maxWidth) {
+        layout = measure(px * maxWidth / layout.size.width)
+    }
+    drawText(
+        layout,
+        topLeft =
+            Offset(center.x - layout.size.width / 2f, center.y - layout.size.height / 2f),
+    )
+}
+
+/** RR slim pill: a thin rounded bar filled to the level. */
+@Composable
+fun PillBattery(
+    attr: BatteryGlyph?,
+    levelProvider: () -> Int?,
+    colorsProvider: () -> BatteryColors,
+    modifier: Modifier = Modifier,
+    contentDescription: String = "",
+) {
+    val context = LocalContext.current
+    val accent = Color(context.getColor(android.R.color.system_accent1_300))
+    Canvas(modifier = modifier, contentDescription = contentDescription) {
+        val level = levelProvider() ?: 0
+        val colors = colorsProvider()
+        val h = size.height * 0.5f
+        val top = (size.height - h) / 2f
+        val stroke = h / 6f
+        val corner = CornerRadius(h / 2f, h / 2f)
+        drawRoundRect(colors.attribution, Offset(stroke / 2, top), Size(size.width - stroke, h),
+            corner, style = Stroke(stroke))
+        val inner = stroke * 1.6f
+        val fillWidth = (size.width - inner * 2) * level / 100f
+        if (fillWidth > 0) {
+            val fill = when {
+                !colors.stateColors -> colors.attribution
+                attr is BatteryGlyph.Bolt || attr is BatteryGlyph.Defend -> accent
+                level <= 20 -> Color(0xFFFF3030)
+                else -> colors.attribution
+            }
+            drawRoundRect(fill, Offset(inner, top + inner), Size(fillWidth, h - inner * 2),
+                CornerRadius((h - inner * 2) / 2f, (h - inner * 2) / 2f))
         }
     }
 }

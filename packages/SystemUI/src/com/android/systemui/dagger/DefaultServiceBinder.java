@@ -18,8 +18,6 @@ package com.android.systemui.dagger;
 
 import android.app.Service;
 
-import com.android.systemui.CPUInfoService;
-import com.android.systemui.FPSInfoService;
 import com.android.systemui.SystemUIService;
 import com.android.systemui.communal.widgets.GlanceableHubWidgetManagerService;
 import com.android.systemui.doze.DozeService;
@@ -29,6 +27,8 @@ import com.android.systemui.keyguard.KeyguardService;
 import com.android.systemui.locationbutton.LocationButtonRenderService;
 import com.android.systemui.recordissue.IssueRecordingService;
 import com.android.systemui.recordissue.IssueRecordingServiceLegacy;
+import com.android.systemui.rr.workbench.screen.WorkbenchShortcutService;
+import com.android.systemui.rr.workbench.screen.WorkbenchTileAddService;
 import com.android.systemui.screenrecord.RecordingService;
 import com.android.systemui.statusbar.phone.NotificationListenerWithPlugins;
 import com.android.systemui.wallpapers.ImageWallpaper;
@@ -86,6 +86,16 @@ public abstract class DefaultServiceBinder {
     @ClassKey(SystemUIAuxiliaryDumpService.class)
     public abstract Service bindSystemUIAuxiliaryDumpService(SystemUIAuxiliaryDumpService service);
 
+    @Binds
+    @IntoMap
+    @ClassKey(WorkbenchShortcutService.class)
+    public abstract Service bindWorkbenchShortcutService(WorkbenchShortcutService service);
+
+    @Binds
+    @IntoMap
+    @ClassKey(WorkbenchTileAddService.class)
+    public abstract Service bindWorkbenchTileAddService(WorkbenchTileAddService service);
+
     /** Inject into RecordingService */
     @Binds
     @IntoMap
@@ -116,16 +126,4 @@ public abstract class DefaultServiceBinder {
     @IntoMap
     @ClassKey(LocationButtonRenderService.class)
     public abstract Service bindLocationButtonRenderService(LocationButtonRenderService service);
-
-    /** Inject into FPSInfoService */
-    @Binds
-    @IntoMap
-    @ClassKey(FPSInfoService.class)
-    public abstract Service bindFPSInfoService(FPSInfoService service);
-
-    /** Inject into FPSInfoService */
-    @Binds
-    @IntoMap
-    @ClassKey(CPUInfoService.class)
-    public abstract Service bindCPUInfoService(CPUInfoService service);
 }

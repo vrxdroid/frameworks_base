@@ -67,8 +67,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.PowerManager;
-import android.os.Looper;
 import android.os.Trace;
+import android.os.UserHandle;
 import android.provider.Settings;
 import android.util.IndentingPrintWriter;
 import android.util.Log;
@@ -148,6 +148,7 @@ import com.android.systemui.plugins.statusbar.StatusBarStateController.StateList
 import com.android.systemui.power.domain.interactor.PowerInteractor;
 import com.android.systemui.power.shared.model.WakefulnessModel;
 import com.android.systemui.res.R;
+import com.android.systemui.rr.header.QsHeaderImageController;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.data.repository.FlingInfo;
 import com.android.systemui.shade.data.repository.ShadeDisplaysRepository;
@@ -203,7 +204,6 @@ import com.android.systemui.statusbar.policy.ConfigurationController;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.statusbar.policy.SplitShadeStateController;
 import com.android.systemui.unfold.SysUIUnfoldComponent;
-import com.android.systemui.util.ScrimUtils;
 import com.android.systemui.util.Utils;
 import com.android.systemui.util.time.SystemClock;
 import com.android.systemui.window.domain.interactor.WindowRootViewBlurInteractor;
@@ -221,6 +221,8 @@ import kotlin.Unit;
 import kotlinx.coroutines.CoroutineDispatcher;
 import kotlinx.coroutines.flow.MutableStateFlow;
 import kotlinx.coroutines.flow.StateFlow;
+
+import lineageos.providers.LineageSettings;
 
 import java.io.PrintWriter;
 import java.util.ArrayList;
@@ -321,6 +323,7 @@ public final class NotificationPanelViewController implements
     private final LockscreenShadeTransitionController mLockscreenShadeTransitionController;
     private final TapAgainViewController mTapAgainViewController;
     private final ShadeHeaderController mShadeHeaderController;
+    private QsHeaderImageController mQsHeaderImage;
     private final boolean mVibrateOnOpening;
     private final VelocityTracker mVelocityTracker = VelocityTracker.obtain();
     private final FlingAnimationUtils mFlingAnimationUtilsClosing;
@@ -365,6 +368,7 @@ public final class NotificationPanelViewController implements
 
     private boolean mDozing;
     private boolean mDozingOnDown;
+    private boolean mKeyguardOnDown;
     private boolean mBouncerShowing;
     private int mBarState;
     private FlingAnimationUtils mFlingAnimationUtils;
@@ -801,9 +805,9 @@ public final class NotificationPanelViewController implements
         mDoubleTapToSleepObserver = new ContentObserver(handler) {
             @Override
             public void onChange(boolean selfChange) {
-                mDoubleTapToSleepEnabled = Settings.System.getInt(mContentResolver,
-                        Settings.System.DOUBLE_TAP_SLEEP_GESTURE,
-                        mResources.getBoolean(com.android.internal.R.bool.
+                mDoubleTapToSleepEnabled = LineageSettings.System.getInt(mContentResolver,
+                        LineageSettings.System.DOUBLE_TAP_SLEEP_GESTURE,
+                        mResources.getBoolean(org.lineageos.platform.internal.R.bool.
                                 config_dt2sGestureEnabledByDefault) ? 1 : 0) != 0;
             }
         };
@@ -938,6 +942,7 @@ public final class NotificationPanelViewController implements
 
         mTapAgainViewController.init();
         mShadeHeaderController.init();
+        mQsHeaderImage = new QsHeaderImageController(mView);
         mShadeHeaderController.setShadeCollapseAction(
                 () -> collapse(/* delayed= */ false , /* speedUpFactor= */ 1.0f));
 
@@ -1229,6 +1234,14 @@ public final class NotificationPanelViewController implements
             return ClockSize.SMALL;
         }
         return ClockSize.LARGE;
+    }
+
+    private boolean shouldForceSmallClock() {
+        return !isOnAod()
+                // True on small landscape screens
+                && mResources.getBoolean(R.bool.force_small_clock_on_lockscreen)
+                || Settings.Secure.getIntForUser(mContentResolver,
+                    Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE, 0, UserHandle.USER_CURRENT) != 0;
     }
 
     private void updateKeyguardStatusViewAlignment() {
@@ -1557,6 +1570,7 @@ public final class NotificationPanelViewController implements
     private void initDownStates(MotionEvent event) {
         if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
             mDozingOnDown = mDozing;
+            mKeyguardOnDown = mBarState == KEYGUARD;
             mDownX = event.getX();
             mDownY = event.getY();
             mCollapsedOnDown = isFullyCollapsed();
@@ -1586,8 +1600,13 @@ public final class NotificationPanelViewController implements
         }
     }
 
-    boolean flingExpandsQs(float vel) {
-        if (Math.abs(vel) < mFlingAnimationUtils.getMinVelocityPxPerSecond()) {
+    boolean flingExpandsQs(float vel, float dragged, float committed) {
+        float minVel = mFlingAnimationUtils.getMinVelocityPxPerSecond();
+        if (Math.abs(vel) < minVel) {
+            boolean opposed = vel * dragged < 0 && Math.abs(vel) > minVel / 2;
+            if (Math.abs(dragged) >= committed && !opposed) {
+                return dragged > 0;
+            }
             return mQsController.computeExpansionFraction() > 0.5f;
         } else {
             return vel > 0;
@@ -1932,6 +1951,7 @@ public final class NotificationPanelViewController implements
         }
         updateExpandedHeight(expandedHeight);
         updateHeader();
+        mQsHeaderImage.update(mShadeHeaderController.getShadeExpandedFraction());
         updatePanelExpanded();
         updateGestureExclusionRect();
         if (DEBUG_DRAWABLE) {
@@ -2107,10 +2127,6 @@ public final class NotificationPanelViewController implements
     }
 
     private void falsingAdditionalTapRequired() {
-        if (!Looper.getMainLooper().isCurrentThread()) {
-            mView.post(this::falsingAdditionalTapRequired);
-            return;
-        }
         if (mStatusBarStateController.getState() == StatusBarState.SHADE_LOCKED) {
             mTapAgainViewController.show();
         } else {
@@ -2125,6 +2141,9 @@ public final class NotificationPanelViewController implements
 
     private void onTrackingStarted() {
         endClosing();
+        if (mView.getWidth() > 0) {
+            mShadeRepository.setLegacyPullX(mInitialExpandX / mView.getWidth());
+        }
         mShadeRepository.setLegacyShadeTracking(true);
         if (mTrackingStartedListener != null) {
             mTrackingStartedListener.onTrackingStarted();
@@ -2993,6 +3012,10 @@ public final class NotificationPanelViewController implements
             // touch has been intercepted already so flinging here is redundant
             if (mBarState == KEYGUARD && mExpandedFraction >= 1.0) {
                 mShadeLog.d("NPVC endMotionEvent - skipping fling on keyguard");
+            } else if (mBarState == SHADE_LOCKED && mKeyguardOnDown && expand
+                    && mExpandedFraction >= 1.0) {
+                flingToHeight(vel, true /* expand */, mExpandedHeight,
+                        1.0f /* collapseSpeedUpFactor */, false /* expandBecauseOfFalsing */);
             } else {
                 fling(vel, expand, isFalseTouch(x, y, interactionType));
             }
@@ -3136,7 +3159,6 @@ public final class NotificationPanelViewController implements
             }
             mExpandedFraction = Math.min(1f,
                     maxPanelHeight == 0 ? 0 : mExpandedHeight / maxPanelHeight);
-            ScrimUtils.get().setExpandedFraction(mExpandedFraction);
             if (mExpandedFraction > 0f && mExpectingSynthesizedDown) {
                 mExpectingSynthesizedDown = false;
             }
@@ -3543,6 +3565,7 @@ public final class NotificationPanelViewController implements
         @Override
         public void onConfigChanged(Configuration newConfig) {
             updateResources();
+            mQsHeaderImage.update(mShadeHeaderController.getShadeExpandedFraction());
         }
 
         @Override
@@ -3575,7 +3598,6 @@ public final class NotificationPanelViewController implements
 
             // TODO: maybe add a listener for barstate
             mBarState = statusBarState;
-            ScrimUtils.get().setBarState(mBarState);
             mQsController.setBarState(statusBarState);
 
             boolean fromShadeToKeyguard = statusBarState == KEYGUARD
@@ -3688,8 +3710,8 @@ public final class NotificationPanelViewController implements
                 mStatusBarStateListener.onStateChanged(mStatusBarStateController.getState(), true);
             }
             mConfigurationController.addCallback(mConfigurationListener);
-            mContentResolver.registerContentObserver(Settings.System.getUriFor(
-                    Settings.System.DOUBLE_TAP_SLEEP_GESTURE), false,
+            mContentResolver.registerContentObserver(LineageSettings.System.getUriFor(
+                    LineageSettings.System.DOUBLE_TAP_SLEEP_GESTURE), false,
                     mDoubleTapToSleepObserver);
             mDoubleTapToSleepObserver.onChange(true);
             // Theme might have changed between inflating this view and attaching it to the
@@ -3698,6 +3720,7 @@ public final class NotificationPanelViewController implements
             mConfigurationListener.onThemeChanged();
             mFalsingManager.addTapListener(mFalsingTapListener);
             mKeyguardIndicationController.init();
+            mQsHeaderImage.attach();
         }
 
         @Override
@@ -3708,6 +3731,7 @@ public final class NotificationPanelViewController implements
             mStatusBarStateController.removeCallback(mStatusBarStateListener);
             mConfigurationController.removeCallback(mConfigurationListener);
             mFalsingManager.removeTapListener(mFalsingTapListener);
+            mQsHeaderImage.detach();
         }
     }
 
@@ -3730,6 +3754,7 @@ public final class NotificationPanelViewController implements
             mQsController.handleShadeLayoutChanged(oldMaxHeight);
             updateExpandedHeight(getExpandedHeight());
             updateHeader();
+            mQsHeaderImage.update(mShadeHeaderController.getShadeExpandedFraction());
 
             // If we are running a size change animation, the animation takes care of the height
             // of the container. However, if we are not animating, we always need to make the QS
@@ -4056,10 +4081,9 @@ public final class NotificationPanelViewController implements
 
             // If pulse is expanding already, let's give it the touch. There are situations
             // where the panel starts expanding even though we're also pulsing
-            boolean pulseShouldGetTouch = ((!mIsExpandingOrCollapsing
+            boolean pulseShouldGetTouch = (!mIsExpandingOrCollapsing
                     && !mQsController.shouldQuickSettingsIntercept(mDownX, mDownY, 0, event))
-                    || mPulseExpansionHandler.isExpanding()
-                    || mPulseExpansionHandler.getSwipeDownWhenForbidden());
+                    || mPulseExpansionHandler.isExpanding();
             if (pulseShouldGetTouch && mPulseExpansionHandler.onTouchEvent(event)) {
                 // We're expanding all the other ones shouldn't get this anymore
                 mShadeLog.logMotionEvent(event, "onTouch: PulseExpansionHandler handled event");

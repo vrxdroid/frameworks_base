@@ -21,12 +21,12 @@ import static com.android.systemui.Flags.edtNotAllowedOnStatusBar;
 import android.annotation.Nullable;
 import android.content.Context;
 import android.content.res.Configuration;
-import android.content.res.Resources;
 import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.Region;
 import android.util.AttributeSet;
 import android.util.Log;
+import android.util.TypedValue;
 import android.view.Display;
 import android.view.DisplayCutout;
 import android.view.MotionEvent;
@@ -43,10 +43,17 @@ import androidx.annotation.NonNull;
 
 import com.android.internal.policy.SystemBarUtils;
 import com.android.systemui.Gefingerpoken;
+import com.android.systemui.plugins.DarkIconDispatcher;
 import com.android.systemui.res.R;
+import com.android.systemui.rr.statusbar.BatteryLineView;
+import com.android.systemui.rr.statusbar.DualRowLayout;
+import com.android.systemui.rr.statusbar.DualRowOptions;
+import com.android.systemui.rr.statusbar.NetworkIconContainer;
+import com.android.systemui.statusbar.LineageStatusBarItemHolder;
 import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector;
 import com.android.systemui.statusbar.phone.userswitcher.StatusBarUserSwitcherContainer;
-import com.android.systemui.statusbar.policy.Offset;
+import com.android.systemui.statusbar.policy.BatteryController;
+import com.android.systemui.statusbar.policy.Clock;
 import com.android.systemui.user.ui.binder.StatusBarUserChipViewBinder;
 import com.android.systemui.user.ui.viewmodel.StatusBarUserChipViewModel;
 import com.android.systemui.util.leak.RotationUtils;
@@ -73,17 +80,27 @@ public class PhoneStatusBarView extends FrameLayout {
     private HasCornerCutoutFetcher mHasCornerCutoutFetcher;
     @Nullable
     private InsetsFetcher mInsetsFetcher;
-    @Nullable
-    private ViewGroup mStatusBarContents = null;
     private int mDensity;
     private float mFontScale;
     private StatusBarLongPressGestureDetector mStatusBarLongPressGestureDetector;
     private final Region mTouchableRegion = Region.obtain();
 
+    private int mStatusBarPaddingStart = 0;
+    private int mStatusBarPaddingTop = 0;
+    private int mStatusBarPaddingEnd = 0;
+
+    private DualRowLayout mStartRows;
+    private DualRowLayout mEndRows;
+    private Clock mClock;
+    private NetworkIconContainer mNetworkIcons;
+    private BatteryLineView mBatteryLine;
+    private DualRowOptions mDualRows = new DualRowOptions();
+
     /**
      * Draw this many pixels into the left/right side of the cutout to optimally use the space
      */
     private int mCutoutSideNudge = 0;
+    private int mCutoutClearance;
 
     public PhoneStatusBarView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -127,7 +144,13 @@ public class PhoneStatusBarView extends FrameLayout {
     public void onFinishInflate() {
         super.onFinishInflate();
         mCutoutSpace = findViewById(R.id.cutout_space_view);
-        mStatusBarContents = (ViewGroup) findViewById(R.id.status_bar_contents);
+        mStartRows = findViewById(R.id.status_bar_start_side_except_heads_up);
+        mEndRows = findViewById(R.id.system_icons);
+        mClock = findViewById(R.id.clock);
+        mNetworkIcons = findViewById(R.id.statusIconsNetwork);
+        mBatteryLine = findViewById(R.id.battery_line);
+        mStartRows.setRows(R.id.status_bar_weather_start, false);
+        mEndRows.setRows(R.id.statusIcons, true);
 
         updateResources();
     }
@@ -177,13 +200,40 @@ public class PhoneStatusBarView extends FrameLayout {
         return super.onApplyWindowInsets(insets);
     }
 
-    public void offsetStatusBar(Offset offset) {
-        if (mStatusBarContents == null) {
+
+    void setExtraStatusBarPaddingDp(int startDp, int topDp, int endDp) {
+        int startPx = convertToDip(startDp);
+        int topPx = convertToDip(topDp);
+        int endPx = convertToDip(endDp);
+
+        if (mStatusBarPaddingStart == startPx
+                && mStatusBarPaddingTop == topPx
+                && mStatusBarPaddingEnd == endPx) {
             return;
         }
-        mStatusBarContents.setTranslationX(offset.getX());
-        mStatusBarContents.setTranslationY(offset.getY());
-        invalidate();
+
+        mStatusBarPaddingStart = startPx;
+        mStatusBarPaddingTop = topPx;
+        mStatusBarPaddingEnd = endPx;
+
+        updateResources();
+        requestLayout();
+    }
+
+    void setBatteryLine(BatteryController controller, DarkIconDispatcher dispatcher) {
+        mBatteryLine.bind(controller, dispatcher);
+    }
+
+    void setDualRows(DualRowOptions dualRows) {
+        mDualRows = dualRows;
+        updateSystemIconsContainerHeight();
+    }
+
+    private int convertToDip(int padding) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                padding,
+                mContext.getResources().getDisplayMetrics()));
     }
 
     /**
@@ -323,24 +373,78 @@ public class PhoneStatusBarView extends FrameLayout {
         ViewGroup.LayoutParams layoutParams = systemIconsContainer.getLayoutParams();
         int newSystemIconsHeight =
                 getResources().getDimensionPixelSize(R.dimen.status_bar_icon_container_height);
+        boolean portrait = getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_PORTRAIT;
+        boolean endRows = mDualRows.right(portrait);
+        final int gap = mDualRows.gap(getResources().getDisplayMetrics().density);
+        final boolean startRows = mDualRows.left(portrait);
+        final int left = mDualRows.leftLayout();
+        final boolean tallClock = startRows && rowsFit()
+                && (left == DualRowOptions.STACK || left == DualRowOptions.BIG_DAY);
+        mStartRows.setDualRows(startRows && !tallClock, mDualRows.notifsTop(),
+                mDualRows.corners(), gap);
+        mClock.setDual(!tallClock ? 0 : left == DualRowOptions.BIG_DAY
+                ? Clock.DUAL_BIG_DAY : Clock.DUAL_STACK, gap, mDualRows.dayColor());
+        final boolean networkTop = endRows && mDualRows.networkTop();
+        final boolean speedTop = endRows && mDualRows.speedTop();
+        mEndRows.setBreak(speedTop ? R.id.network_traffic_holder_end : R.id.statusIcons);
+        mEndRows.setDualRows(endRows, mDualRows.iconsTop() || speedTop, mDualRows.corners(), gap);
+        moveEndExtras(endRows, networkTop || speedTop);
+        mNetworkIcons.setShown(networkTop);
+        ((LineageStatusBarItemHolder) findViewById(R.id.network_traffic_holder_end))
+                .setPill(endRows ? mDualRows.trafficPill() : 0);
+        mBatteryLine.setShown(mDualRows.batteryLine() && (startRows || endRows) && rowsFit());
+        final int clearance = (startRows || endRows) && rowsFit()
+                ? mDualRows.clearance(getResources().getDisplayMetrics().density) : 0;
+        if (clearance != mCutoutClearance) {
+            mCutoutClearance = clearance;
+            updateCutoutLocation();
+            requestLayout();
+        }
+        if (endRows) {
+            newSystemIconsHeight = ViewGroup.LayoutParams.MATCH_PARENT;
+        }
         if (layoutParams.height != newSystemIconsHeight) {
             layoutParams.height = newSystemIconsHeight;
             systemIconsContainer.setLayoutParams(layoutParams);
         }
     }
 
+    private boolean rowsFit() {
+        return mStatusBarHeight - mStatusBarPaddingTop
+                - getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top)
+                >= 2 * getResources().getDimensionPixelSize(
+                        com.android.internal.R.dimen.status_bar_system_icon_size);
+    }
+
+    private void moveEndExtras(boolean intoRows, boolean beforeIcons) {
+        final ViewGroup to = intoRows ? mEndRows : findViewById(R.id.status_bar_end_side_content);
+        final View weather = findViewById(R.id.status_bar_weather_end);
+        final View traffic = findViewById(R.id.network_traffic_holder_end);
+        final View icons = mEndRows.findViewById(R.id.statusIcons);
+        if (weather.getParent() == to && traffic.getParent() == to && (!intoRows
+                || (to.indexOfChild(traffic) < to.indexOfChild(icons)) == beforeIcons)) {
+            return;
+        }
+        ((ViewGroup) weather.getParent()).removeView(weather);
+        ((ViewGroup) traffic.getParent()).removeView(traffic);
+        final int at = intoRows ? to.indexOfChild(icons) + (beforeIcons ? 0 : 1) : 0;
+        to.addView(traffic, at);
+        to.addView(weather, at);
+    }
+
     private void updatePaddings() {
         int statusBarPaddingStart = getResources().getDimensionPixelSize(
                 R.dimen.status_bar_padding_start);
 
-        mStatusBarContents.setPaddingRelative(
-                statusBarPaddingStart,
-                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top),
-                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_end),
+        findViewById(R.id.status_bar_contents).setPaddingRelative(
+                statusBarPaddingStart + mStatusBarPaddingStart,
+                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top) + mStatusBarPaddingTop,
+                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_end) + mStatusBarPaddingEnd,
                 0);
 
         findViewById(R.id.notification_lights_out)
-                .setPaddingRelative(0, statusBarPaddingStart, 0, 0);
+                .setPaddingRelative(0, statusBarPaddingStart + mStatusBarPaddingStart, 0, 0);
 
         findViewById(R.id.system_icons).setPaddingRelative(
                 getResources().getDimensionPixelSize(R.dimen.status_bar_icons_padding_start),
@@ -382,7 +486,7 @@ public class PhoneStatusBarView extends FrameLayout {
 
         bounds.left = bounds.left + mCutoutSideNudge;
         bounds.right = bounds.right - mCutoutSideNudge;
-        lp.width = bounds.width();
+        lp.width = bounds.width() + 2 * mCutoutClearance;
         lp.height = bounds.height();
     }
 
@@ -408,6 +512,22 @@ public class PhoneStatusBarView extends FrameLayout {
                 winRotation == Surface.ROTATION_0 ? -insets.left : 0;
         centeredAreaParams.rightMargin =
                 winRotation == Surface.ROTATION_0 ? -insets.right : 0;
+
+        // RR Island sits on the camera hole, which can be inside these insets (a corner hole):
+        // like the centered area it spans the whole bar, and it draws over the padding.
+        View island = findViewById(R.id.rr_island);
+        if (island != null) {
+            setClipToPadding(false);
+            LayoutParams islandParams = (LayoutParams) island.getLayoutParams();
+            int top = winRotation == Surface.ROTATION_0 ? -insets.top : 0;
+            if (islandParams.leftMargin != centeredAreaParams.leftMargin
+                    || islandParams.topMargin != top
+                    || islandParams.rightMargin != centeredAreaParams.rightMargin) {
+                islandParams.setMargins(centeredAreaParams.leftMargin, top,
+                        centeredAreaParams.rightMargin, islandParams.bottomMargin);
+                island.setLayoutParams(islandParams);
+            }
+        }
     }
 
     interface HasCornerCutoutFetcher {

@@ -1,6 +1,5 @@
 /*
  * Copyright (C) 2024 The Android Open Source Project
- * Copyright (C) 2026 VoltageOS
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -24,12 +23,6 @@ import android.view.LayoutInflater
 import androidx.constraintlayout.widget.Barrier
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.repeatOnLifecycle
-import com.android.systemui.keyguard.domain.interactor.KeyguardBlueprintInteractor
-import com.android.systemui.lifecycle.repeatWhenAttached
-import dagger.Lazy
-import kotlinx.coroutines.launch
 import com.android.keyguard.KeyguardSliceView
 import com.android.keyguard.KeyguardSliceViewController
 import com.android.systemui.dagger.qualifiers.Background
@@ -40,11 +33,9 @@ import com.android.systemui.keyguard.shared.model.KeyguardSection
 import com.android.systemui.keyguard.ui.binder.KeyguardSliceViewBinder
 import com.android.systemui.keyguard.ui.viewmodel.AodBurnInViewModel
 import com.android.systemui.keyguard.ui.viewmodel.KeyguardSmartspaceViewModel
-import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.power.domain.interactor.PowerInteractor
-import com.android.systemui.customization.clocks.R as clocksR
 import com.android.systemui.res.R
 import com.android.systemui.settings.DisplayTracker
 import com.android.systemui.shade.ShadeDisplayAware
@@ -62,7 +53,6 @@ constructor(
     @Main val handler: Handler,
     @Background val bgHandler: Handler,
     val activityStarter: ActivityStarter,
-    val keyguardClockViewModel: KeyguardClockViewModel,
     val configurationController: ConfigurationController,
     val dumpManager: DumpManager,
     val displayTracker: DisplayTracker,
@@ -70,20 +60,27 @@ constructor(
     val powerInteractor: PowerInteractor,
     val aodBurnInViewModel: AodBurnInViewModel,
     val keyguardSmartspaceViewModel: KeyguardSmartspaceViewModel,
-    val blueprintInteractor: Lazy<KeyguardBlueprintInteractor>,
 ) : KeyguardSection() {
     private lateinit var sliceView: KeyguardSliceView
     private var disposableHandle: DisposableHandle? = null
+    private var shown = false
 
     override fun addViews(constraintLayout: ConstraintLayout) {
-        if (smartspaceController.isEnabled) return
+        // Custom clock faces show their own date and have no small clock for it to sit under.
+        shown = !smartspaceController.isEnabled && !smartspaceController.isCustomClockEnabled
+        if (!shown) {
+            if (smartspaceController.isCustomClockEnabled) {
+                constraintLayout.removeView(R.id.keyguard_slice_view)
+            }
+            return
+        }
         sliceView =
             layoutInflater.inflate(R.layout.keyguard_slice_view, null, false) as KeyguardSliceView
         constraintLayout.addView(sliceView)
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
-        if (smartspaceController.isEnabled) return
+        if (!shown) return
         val controller =
             KeyguardSliceViewController(
                 handler,
@@ -107,149 +104,62 @@ constructor(
                 controller,
                 aodBurnInViewModel,
             )
-
-        sliceView.repeatWhenAttached {
-            repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch {
-                    keyguardClockViewModel.isLargeClockVisible
-                        .collect { blueprintInteractor.get().refreshBlueprint() }
-                }
-            }
-        }
     }
 
     override fun applyConstraints(constraintSet: ConstraintSet) {
-        if (smartspaceController.isEnabled) return
+        if (!shown) return
         val dateWeatherPaddingStart = KeyguardSmartspaceViewModel.getDateWeatherStartMargin(context)
-
-        val isModern = smartspaceController.isOmniWeatherModern
-        val isLargeClock = keyguardClockViewModel.isLargeClockVisible.value
-        val marginStart =
-            context.resources.getDimensionPixelSize(clocksR.dimen.clock_padding_start) +
-                context.resources.getDimensionPixelSize(clocksR.dimen.status_view_margin_horizontal)
-        
-        val clockGap = (16 * context.resources.displayMetrics.density).toInt()
-        
-        val smallClockGap = (16 * context.resources.displayMetrics.density).toInt()
-        
-        val topClockMargin = (36 * context.resources.displayMetrics.density).toInt()
-        val barrierMargin = (48 * context.resources.displayMetrics.density).toInt()
-
         constraintSet.apply {
+            connect(
+                R.id.keyguard_slice_view,
+                ConstraintSet.START,
+                ConstraintSet.PARENT_ID,
+                ConstraintSet.START,
+                dateWeatherPaddingStart,
+            )
+            connect(
+                R.id.keyguard_slice_view,
+                ConstraintSet.END,
+                if (keyguardSmartspaceViewModel.isFullWidthShade.value) {
+                    ConstraintSet.PARENT_ID
+                } else {
+                    R.id.split_shade_guideline
+                },
+                ConstraintSet.END,
+            )
             constrainHeight(R.id.keyguard_slice_view, ConstraintSet.WRAP_CONTENT)
 
-            createBarrier(
-                R.id.clock_end_barrier,
-                Barrier.END,
-                0,
+            connect(
+                R.id.keyguard_slice_view,
+                ConstraintSet.TOP,
                 ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL,
+                ConstraintSet.BOTTOM,
             )
 
-            when {
-                isModern && !isLargeClock -> {
-
-                    constrainWidth(R.id.keyguard_slice_view, ConstraintSet.MATCH_CONSTRAINT)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.START)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.END)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.TOP)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.BOTTOM)
-
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.START,
-                        R.id.clock_end_barrier, ConstraintSet.END,
-                        smallClockGap,
-                    )
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.END,
-                        ConstraintSet.PARENT_ID, ConstraintSet.END,
-                        0,
-                    )
-                    setHorizontalBias(R.id.keyguard_slice_view, 0.0f)
-                    
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.TOP,
-                        ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL, ConstraintSet.TOP,
-                    )
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.BOTTOM,
-                        R.id.weather_inline_text, ConstraintSet.TOP,
-                    )
-                    setVerticalChainStyle(R.id.keyguard_slice_view, ConstraintSet.CHAIN_PACKED)
-                    setVerticalBias(R.id.keyguard_slice_view, 0.5f)
-                }
-
-                isModern && isLargeClock -> {
-                    constrainWidth(R.id.keyguard_slice_view, ConstraintSet.WRAP_CONTENT)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.START)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.END)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.TOP)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.BOTTOM)
-
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.START,
-                        ConstraintSet.PARENT_ID, ConstraintSet.START,
-                    )
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.END,
-                        R.id.weather_inline_text, ConstraintSet.START,
-                    )
-                    setHorizontalChainStyle(R.id.keyguard_slice_view, ConstraintSet.CHAIN_PACKED)
-                    setHorizontalBias(R.id.keyguard_slice_view, 0.5f)
-
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.TOP,
-                        ClockViewIds.LOCKSCREEN_CLOCK_VIEW_LARGE, ConstraintSet.BOTTOM,
-                        clockGap,
-                    )
-                }
-
-                else -> {
-                    constrainWidth(R.id.keyguard_slice_view, ConstraintSet.MATCH_CONSTRAINT)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.START)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.END)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.TOP)
-                    clear(R.id.keyguard_slice_view, ConstraintSet.BOTTOM)
-
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.START,
-                        ConstraintSet.PARENT_ID, ConstraintSet.START,
-                        marginStart,
-                    )
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.END,
-                        ConstraintSet.PARENT_ID, ConstraintSet.END,
-                    )
-                    setHorizontalBias(R.id.keyguard_slice_view, 0.0f)
-                    connect(
-                        R.id.keyguard_slice_view, ConstraintSet.TOP,
-                        ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL, ConstraintSet.BOTTOM,
-                    )
-                }
+            if (!smartspaceController.isOmniWeatherEnabled) {
+                createBarrier(
+                    R.id.smart_space_barrier_bottom,
+                    Barrier.BOTTOM,
+                    0,
+                    *intArrayOf(R.id.keyguard_slice_view),
+                )
+            } else {
+                createBarrier(
+                    R.id.keyguard_weather_area,
+                    Barrier.BOTTOM,
+                    0,
+                    *intArrayOf(R.id.keyguard_slice_view),
+                )
             }
-
-            val barrierIds = mutableListOf(R.id.keyguard_slice_view)
-            if (smartspaceController.isOmniWeatherEnabled) {
-                if (isModern) {
-                    barrierIds.add(R.id.weather_inline_text)
-                } else {
-                    barrierIds.add(R.id.keyguard_weather_area)
-                }
-            }
-            
-            createBarrier(
-                R.id.smart_space_barrier_bottom,
-                Barrier.BOTTOM,
-                if (isModern && !isLargeClock) barrierMargin else 0,
-                *barrierIds.toIntArray()
-            )
         }
     }
 
+    // Kept across rebuilds (Lineage), but dropped once At a Glance takes its place.
     override fun removeViews(constraintLayout: ConstraintLayout) {
-        if (smartspaceController.isEnabled) return
-
+        if (!shown || !smartspaceController.isEnabled) return
         disposableHandle?.dispose()
         disposableHandle = null
         constraintLayout.removeView(R.id.keyguard_slice_view)
+        shown = false
     }
 }

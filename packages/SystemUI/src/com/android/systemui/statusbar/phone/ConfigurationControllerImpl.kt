@@ -61,26 +61,24 @@ constructor(@Assisted private val context: Context) :
         fontWeightAdjustment = currentConfig.fontWeightAdjustment
     }
 
-    private inline fun forEachListener(block: (ConfigurationListener) -> Unit) {
-        // Avoid concurrent modification exception
-        val snapshot = synchronized(listeners) { ArrayList(listeners) }
-        snapshot.forEach {
-            if (synchronized(listeners) { listeners.contains(it) }) {
-                block(it)
-            }
-        }
-    }
-
     override fun notifyThemeChanged() {
-        forEachListener { it.onThemeChanged() }
+        // Avoid concurrent modification exception
+        val listeners = synchronized(this.listeners) { ArrayList(this.listeners) }
+
+        listeners.filterForEach({ this.listeners.contains(it) }) { it.onThemeChanged() }
     }
 
     override fun dispatchOnMovedToDisplay(newDisplayId: Int, newConfiguration: Configuration) {
-        forEachListener { it.onMovedToDisplay(newDisplayId, newConfiguration) }
+        val listeners = synchronized(this.listeners) { ArrayList(this.listeners) }
+        listeners.filterForEach({ this.listeners.contains(it) }) {
+            it.onMovedToDisplay(newDisplayId, newConfiguration)
+        }
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        forEachListener { it.onConfigChanged(newConfig) }
+        // Avoid concurrent modification exception
+        val listeners = synchronized(this.listeners) { ArrayList(this.listeners) }
+        listeners.filterForEach({ this.listeners.contains(it) }) { it.onConfigChanged(newConfig) }
         val fontScale = newConfig.fontScale
         val density = newConfig.densityDpi
         val uiMode = newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK
@@ -88,7 +86,9 @@ constructor(@Assisted private val context: Context) :
         val uiModeChanged = uiMode != this.uiMode
         if (density != this.density || fontScale != this.fontScale || inCarMode && uiModeChanged
             || fontWeightAdjustment != this.fontWeightAdjustment) {
-            forEachListener { it.onDensityOrFontScaleChanged() }
+            listeners.filterForEach({ this.listeners.contains(it) }) {
+                it.onDensityOrFontScaleChanged()
+            }
             this.density = density
             this.fontScale = fontScale
             this.fontWeightAdjustment = fontWeightAdjustment
@@ -97,7 +97,9 @@ constructor(@Assisted private val context: Context) :
         val smallestScreenWidth = newConfig.smallestScreenWidthDp
         if (smallestScreenWidth != this.smallestScreenWidth) {
             this.smallestScreenWidth = smallestScreenWidth
-            forEachListener { it.onSmallestScreenWidthChanged() }
+            listeners.filterForEach({ this.listeners.contains(it) }) {
+                it.onSmallestScreenWidthChanged()
+            }
         }
 
         val maxBounds = newConfig.windowConfiguration.maxBounds
@@ -107,13 +109,13 @@ constructor(@Assisted private val context: Context) :
             // would be a direct reference to windowConfiguration.maxBounds, so the if statement
             // above would always fail. See b/245799099 for more information.
             this.maxBounds.set(maxBounds)
-            forEachListener { it.onMaxBoundsChanged() }
+            listeners.filterForEach({ this.listeners.contains(it) }) { it.onMaxBoundsChanged() }
         }
 
         val localeList = newConfig.locales
         if (localeList != this.localeList) {
             this.localeList = localeList
-            forEachListener { it.onLocaleListChanged() }
+            listeners.filterForEach({ this.listeners.contains(it) }) { it.onLocaleListChanged() }
         }
 
         if (uiModeChanged) {
@@ -122,23 +124,26 @@ constructor(@Assisted private val context: Context) :
             context.theme.applyStyle(context.themeResId, true)
 
             this.uiMode = uiMode
-            forEachListener { it.onUiModeChanged() }
+            listeners.filterForEach({ this.listeners.contains(it) }) { it.onUiModeChanged() }
         }
 
         if (layoutDirection != newConfig.layoutDirection) {
             layoutDirection = newConfig.layoutDirection
-            val isRtl = layoutDirection == LAYOUT_DIRECTION_RTL
-            forEachListener { it.onLayoutDirectionChanged(isRtl) }
+            listeners.filterForEach({ this.listeners.contains(it) }) {
+                it.onLayoutDirectionChanged(layoutDirection == LAYOUT_DIRECTION_RTL)
+            }
         }
 
         if (lastConfig.updateFrom(newConfig) and ActivityInfo.CONFIG_ASSETS_PATHS != 0) {
-            forEachListener { it.onThemeChanged() }
+            listeners.filterForEach({ this.listeners.contains(it) }) { it.onThemeChanged() }
         }
 
         val newOrientation = newConfig.orientation
         if (orientation != newOrientation) {
             orientation = newOrientation
-            forEachListener { it.onOrientationChanged(orientation) }
+            listeners.filterForEach({ this.listeners.contains(it) }) {
+                it.onOrientationChanged(orientation)
+            }
         }
     }
 

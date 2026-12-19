@@ -24,12 +24,11 @@ import androidx.preference.Preference;
 
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
+import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 import com.android.systemui.res.R;
 import com.android.systemui.shared.plugins.PluginPrefs;
 import com.android.tools.r8.keepanno.annotations.KeepTarget;
 import com.android.tools.r8.keepanno.annotations.UsesReflection;
-
-import com.android.settingslib.widget.SettingsBasePreferenceFragment;
 
 public class TunerFragment extends SettingsBasePreferenceFragment {
 
@@ -46,9 +45,6 @@ public class TunerFragment extends SettingsBasePreferenceFragment {
             "nav_bar",
             "lockscreen",
             "picture_in_picture",
-            "volume_and_do_not_disturb",
-            "doze",
-            KEY_PLUGINS,
     };
 
     // We are the only ones who ever call this constructor, so don't worry about the warning
@@ -71,7 +67,7 @@ public class TunerFragment extends SettingsBasePreferenceFragment {
     })
     @Override
     public void onCreatePreferences(Bundle savedInstanceState, String rootKey) {
-        addPreferencesFromResource(R.xml.tuner_prefs);
+        setPreferencesFromResource(R.xml.tuner_prefs, rootKey);
         if (!PluginPrefs.hasPlugins(getContext())) {
             getPreferenceScreen().removePreference(findPreference(KEY_PLUGINS));
         }

@@ -86,6 +86,7 @@ public class ScreenMediaRecorder {
     private static final int MAX_DURATION_MS = (int) DateUtils.HOUR_IN_MILLIS;
     private static final long MAX_FILESIZE_BYTES = 5000000000L;
     private static final long MAX_FILESIZE_BYTES_LONGER = 16106100000L; // 15 GiB
+
     private static final String TAG = "ScreenMediaRecorder";
 
     private File mTempVideoFile;
@@ -229,7 +230,8 @@ public class ScreenMediaRecorder {
         mMediaRecorder.setVideoEncodingBitRate(mLowQuality ? (videoParameters.bitrate() / 3)
                 : videoParameters.bitrate());
         mMediaRecorder.setMaxDuration(mLongerDuration ? 0 : MAX_DURATION_MS);
-        mMediaRecorder.setMaxFileSize(mLongerDuration ? MAX_FILESIZE_BYTES_LONGER : MAX_FILESIZE_BYTES);
+        mMediaRecorder.setMaxFileSize(
+                mLongerDuration ? MAX_FILESIZE_BYTES_LONGER : MAX_FILESIZE_BYTES);
 
         // Set up audio
         if (mAudioSource == MIC) {

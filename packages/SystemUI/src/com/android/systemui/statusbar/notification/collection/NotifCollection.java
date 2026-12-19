@@ -966,7 +966,7 @@ public class NotifCollection implements Dumpable, PipelineDumpable {
 
     @Override
     public void dump(PrintWriter pw, @NonNull String[] args) {
-        final List<NotificationEntry> entries = new ArrayList<>(mReadOnlyNotificationSet);
+        final List<NotificationEntry> entries = new ArrayList<>(getAllNotifs());
         entries.sort(Comparator.comparing(NotificationEntry::getKey));
 
         pw.println("\t" + TAG + " unsorted/unfiltered notifications: " + entries.size());

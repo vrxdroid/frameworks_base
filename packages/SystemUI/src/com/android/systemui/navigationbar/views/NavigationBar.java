@@ -30,6 +30,7 @@ import static android.app.WindowConfiguration.ROTATION_UNDEFINED;
 import static android.view.InsetsSource.FLAG_SUPPRESS_SCRIM;
 import static android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE;
 import static android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+import static android.view.WindowManager.LayoutParams.PRIVATE_FLAG_NO_MOVE_ANIMATION;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_3BUTTON;
 import static android.view.WindowManagerPolicyConstants.NAV_BAR_MODE_GESTURAL;
 
@@ -55,9 +56,6 @@ import static com.android.systemui.util.Utils.isGesturalModeOnDefaultDisplay;
 
 import android.annotation.IdRes;
 import android.annotation.NonNull;
-import android.animation.ValueAnimator;
-import android.view.animation.AccelerateInterpolator;
-import android.view.animation.DecelerateInterpolator;
 import android.app.ActivityTaskManager;
 import android.app.IActivityTaskManager;
 import android.app.StatusBarManager;
@@ -129,10 +127,12 @@ import com.android.systemui.navigationbar.NavigationBarComponent.NavigationBarSc
 import com.android.systemui.navigationbar.NavigationModeController;
 import com.android.systemui.navigationbar.NavigationModeController.ModeChangedListener;
 import com.android.systemui.navigationbar.gestural.EdgeBackGestureHandler;
+import com.android.systemui.navigationbar.gestural.QuickswitchOrientedNavHandle;
 import com.android.systemui.navigationbar.views.buttons.ButtonDispatcher;
 import com.android.systemui.navigationbar.views.buttons.DeadZone;
 import com.android.systemui.navigationbar.views.buttons.KeyButtonView;
 import com.android.systemui.navigationbar.views.buttons.NavBarButtonClickLogger;
+import com.android.systemui.navigationbar.views.buttons.NavbarOrientationTrackingLogger;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.recents.Recents;
 import com.android.systemui.res.R;
@@ -199,13 +199,7 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
     /** Allow some time inbetween the long press for back and recents. */
     private static final int LOCK_TO_APP_GESTURE_TOLERANCE = 200;
     private static final long AUTODIM_TIMEOUT_MS = 2250;
-    private static final long NAVIGATION_HANDLE_AUTO_HIDE_TIMEOUT_MS = 4500;
-    private static final long NAVIGATION_HANDLE_FADE_DURATION_MS = 750;
-    private static final long NAVIGATION_HANDLE_FADE_IN_DURATION_MS = 150;
     private static final float QUICKSTEP_TOUCH_SLOP_RATIO_TWO_BUTTON = 3f;
-
-    @Nullable
-    private ValueAnimator mHomeHandleFadeAnimator;
 
     private final Context mContext;
     private final Bundle mSavedState;
@@ -248,11 +242,6 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
     private final ContentObserver mNavBarObserver;
 
     private @WindowVisibleState int mNavigationBarWindowState = WINDOW_STATE_SHOWING;
-    private final Runnable mAutoHideNavigationHandle = () -> {
-        if (shouldAutoHideNavigationHandle()) {
-            fadeOutHomeHandle();
-        }
-    };
 
     @NavbarFlags
     private int mNavbarFlags;
@@ -293,12 +282,37 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
     private boolean mIsOnDefaultDisplay;
     private boolean mHomeBlockedThisTouch;
 
+    /**
+     * When user is QuickSwitching between apps of different orientations, we'll draw a fake
+     * home handle on the orientation they originally touched down to start their swipe
+     * gesture to indicate to them that they can continue in that orientation without having to
+     * rotate the phone
+     * The secondary handle will show when we get
+     * {@link LauncherProxyListener#notifyPrioritizedRotation(int)} callback with the
+     * original handle hidden and we'll flip the visibilities once the
+     * {@link #mTasksFrozenListener} fires
+     */
+    private QuickswitchOrientedNavHandle mOrientationHandle;
+    private WindowManager.LayoutParams mOrientationParams;
+    private int mStartingQuickSwitchRotation = -1;
     private int mCurrentRotation;
+    private ViewTreeObserver.OnGlobalLayoutListener mOrientationHandleGlobalLayoutListener;
+    private boolean mShowOrientedHandleForImmersiveMode;
     private final DeadZone mDeadZone;
     private boolean mImeVisible;
     private final Rect mSamplingBounds = new Rect();
     private final Binder mInsetsSourceOwner = new Binder();
     private final NavBarButtonClickLogger mNavBarButtonClickLogger;
+    private final NavbarOrientationTrackingLogger mNavbarOrientationTrackingLogger;
+
+    /**
+     * When quickswitching between apps of different orientations, we draw a secondary home handle
+     * in the position of the first app's orientation. This rect represents the region of that
+     * home handle so we can apply the correct light/dark luma on that.
+     * @see {@link NavigationBar#mOrientationHandle}
+     */
+    @android.annotation.Nullable
+    private Rect mOrientedHandleSamplingRegion;
 
     @com.android.internal.annotations.VisibleForTesting
     public enum NavBarActionEvent implements UiEventLogger.UiEventEnum {
@@ -388,6 +402,11 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
 
         @Override
         public void onPrioritizedRotation(@Surface.Rotation int rotation) {
+            mStartingQuickSwitchRotation = rotation;
+            if (rotation == -1) {
+                mShowOrientedHandleForImmersiveMode = false;
+            }
+            orientSecondaryHomeHandle();
         }
 
         @Override
@@ -448,6 +467,14 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
             mView.getRotationButtonController().setSkipOverrideUserLockPrefsOnce();
         }
     };
+
+    private NavigationBarTransitions.DarkIntensityListener mOrientationHandleIntensityListener =
+            new NavigationBarTransitions.DarkIntensityListener() {
+                @Override
+                public void onDarkIntensity(float darkIntensity) {
+                    mOrientationHandle.setDarkIntensity(darkIntensity);
+                }
+            };
 
     private final Runnable mAutoDim = () -> getBarTransitions().setAutoDim(true);
     private final Runnable mEnableLayoutTransitions = () -> mView.setLayoutTransitionsEnabled(true);
@@ -570,7 +597,8 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
             WakefulnessLifecycle wakefulnessLifecycle,
             TaskStackChangeListeners taskStackChangeListeners,
             DisplayTracker displayTracker,
-            NavBarButtonClickLogger navBarButtonClickLogger) {
+            NavBarButtonClickLogger navBarButtonClickLogger,
+            NavbarOrientationTrackingLogger navbarOrientationTrackingLogger) {
         super(navigationBarView);
         mFrame = navigationBarFrame;
         mContext = context;
@@ -612,6 +640,7 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         mDisplayTracker = displayTracker;
         mEdgeBackGestureHandler = navBarHelper.getEdgeBackGestureHandler();
         mNavBarButtonClickLogger = navBarButtonClickLogger;
+        mNavbarOrientationTrackingLogger = navbarOrientationTrackingLogger;
 
         mNavColorSampleMargin = getResources()
                 .getDimensionPixelSize(R.dimen.navigation_handle_sample_horizontal_margin);
@@ -650,6 +679,10 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
 
                     @Override
                     public Rect getSampledRegion(View sampledView) {
+                        if (mOrientedHandleSamplingRegion != null) {
+                            return mOrientedHandleSamplingRegion;
+                        }
+
                         return calculateSamplingRect();
                     }
 
@@ -671,8 +704,9 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
             public void onChange(boolean selfChange, Uri uri) {
                 super.onChange(selfChange, uri);
                 if (mView != null) {
-                    setNavBarMode(mNavBarMode);
-                    showNavigationHandleTemporarily();
+                    mView.setNavBarMode(mNavBarMode, mNavigationModeController.getImeDrawsImeNavBar()
+                            && getShowNavBarIme());
+
                 }
             }
         };
@@ -683,102 +717,6 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
             mContext.getContentResolver(),
             "sysui_show_nav_bar_ime", 1,
             UserHandle.USER_CURRENT) == 1;
-    }
-
-    private boolean getShowNavigationBarHint() {
-        return Settings.System.getIntForUser(
-                mContext.getContentResolver(),
-                Settings.System.NAVIGATION_BAR_HINT, 1,
-                UserHandle.USER_CURRENT) == 1;
-    }
-
-    private boolean getAutoHideNavigationBarHint() {
-        return Settings.System.getIntForUser(
-                mContext.getContentResolver(),
-                Settings.System.GESTURE_NAVBAR_AUTO_HIDE, 0,
-                UserHandle.USER_CURRENT) == 1;
-    }
-
-    private boolean shouldAutoHideNavigationHandle() {
-        return isGesturalMode(mNavBarMode)
-                && getShowNavigationBarHint()
-                && getAutoHideNavigationBarHint();
-    }
-
-    private void setHomeHandleAlpha(float alpha) {
-        cancelHomeHandleFade();
-        if (mView != null) {
-            ButtonDispatcher homeHandle = mView.getHomeHandle();
-            homeHandle.setVisibility(alpha > 0f ? View.VISIBLE : View.INVISIBLE);
-            homeHandle.setAlpha(alpha, false /* animate */);
-        }
-    }
-
-    private void fadeInHomeHandle() {
-        if (mView == null) return;
-        cancelHomeHandleFade();
-        ButtonDispatcher homeHandle = mView.getHomeHandle();
-        float startAlpha = homeHandle.getAlpha();
-        if (startAlpha == 1f) {
-            homeHandle.setVisibility(View.VISIBLE);
-            return;
-        }
-
-        homeHandle.setVisibility(View.VISIBLE);
-        mHomeHandleFadeAnimator = ValueAnimator.ofFloat(startAlpha, 1f);
-        mHomeHandleFadeAnimator.setDuration(NAVIGATION_HANDLE_FADE_IN_DURATION_MS);
-        mHomeHandleFadeAnimator.setInterpolator(new DecelerateInterpolator());
-        mHomeHandleFadeAnimator.addUpdateListener(anim -> {
-            float value = (float) anim.getAnimatedValue();
-            homeHandle.setAlpha(value, false /* animate */);
-        });
-        mHomeHandleFadeAnimator.start();
-    }
-
-    private void fadeOutHomeHandle() {
-        if (mView == null) return;
-        cancelHomeHandleFade();
-        ButtonDispatcher homeHandle = mView.getHomeHandle();
-        float startAlpha = homeHandle.getAlpha();
-        if (startAlpha == 0f) return;
-
-        mHomeHandleFadeAnimator = ValueAnimator.ofFloat(startAlpha, 0f);
-        mHomeHandleFadeAnimator.setDuration(NAVIGATION_HANDLE_FADE_DURATION_MS);
-        mHomeHandleFadeAnimator.setInterpolator(new AccelerateInterpolator());
-        mHomeHandleFadeAnimator.addUpdateListener(anim -> {
-            float value = (float) anim.getAnimatedValue();
-            homeHandle.setAlpha(value, false /* animate */);
-            if (value == 0f) {
-                homeHandle.setVisibility(View.INVISIBLE);
-            }
-        });
-        mHomeHandleFadeAnimator.start();
-    }
-
-    private void cancelHomeHandleFade() {
-        if (mHomeHandleFadeAnimator != null) {
-            mHomeHandleFadeAnimator.cancel();
-            mHomeHandleFadeAnimator = null;
-        }
-    }
-
-    private void showNavigationHandleTemporarily() {
-        mHandler.removeCallbacks(mAutoHideNavigationHandle);
-        if (!isGesturalMode(mNavBarMode) || !getShowNavigationBarHint()) {
-            setHomeHandleAlpha(0f);
-            return;
-        }
-
-        fadeInHomeHandle();
-        if (getAutoHideNavigationBarHint()) {
-            mHandler.postDelayed(mAutoHideNavigationHandle, getNavigationHandleAutoHideTimeout());
-        }
-    }
-
-    private int getNavigationHandleAutoHideTimeout() {
-        return mAccessibilityManager.getRecommendedTimeoutMillis(
-                (int) NAVIGATION_HANDLE_AUTO_HIDE_TIMEOUT_MS,
-                AccessibilityManager.FLAG_CONTENT_CONTROLS);
     }
 
     public NavigationBarView getView() {
@@ -942,6 +880,8 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         }
         setDisabled2Flags(mDisabledFlags2);
 
+        initSecondaryHomeHandleForRotation();
+
         // Unfortunately, we still need it because status bar needs LightBarController
         // before notifications creation. We cannot directly use getLightBarController()
         // from NavigationBarFragment directly.
@@ -951,22 +891,9 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         AutoHideController autoHideController = mAutoHideControllerStore.forDisplay(mDisplayId);
         setAutoHideController(autoHideController);
         restoreAppearanceAndTransientState();
-        showNavigationHandleTemporarily();
 
         mContext.getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor("sysui_show_nav_bar_ime"),
-                false,
-                mNavBarObserver,
-                UserHandle.USER_ALL
-        );
-        mContext.getContentResolver().registerContentObserver(
-                Settings.System.getUriFor(Settings.System.NAVIGATION_BAR_HINT),
-                false,
-                mNavBarObserver,
-                UserHandle.USER_ALL
-        );
-        mContext.getContentResolver().registerContentObserver(
-                Settings.System.getUriFor(Settings.System.GESTURE_NAVBAR_AUTO_HIDE),
                 false,
                 mNavBarObserver,
                 UserHandle.USER_ALL
@@ -980,16 +907,30 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         mLauncherProxyService.removeCallback(mLauncherProxyListener);
         mUserTracker.removeCallback(mUserChangedCallback);
         mWakefulnessLifecycle.removeObserver(mWakefulnessObserver);
+        if (mOrientationHandle != null) {
+            resetSecondaryHandle();
+            getBarTransitions().removeDarkIntensityListener(mOrientationHandleIntensityListener);
+            try {
+                mWindowManager.removeView(mOrientationHandle);
+            } catch (IllegalArgumentException e) {
+                // Wrapping this in a try/catch to avoid crashes when a display is instantly removed
+                // after being added, and initialization hasn't finished yet.
+                // When that happens, adding the View to WindowManager fails, and therefore removing
+                // it here will fail too, since it wasn't added in the first place.
+                Log.e(TAG, "Trying to remove a View that is not attached", e);
+            }
+            mOrientationHandle.getViewTreeObserver().removeOnGlobalLayoutListener(
+                    mOrientationHandleGlobalLayoutListener);
+        }
         mView.getViewTreeObserver().removeOnComputeInternalInsetsListener(
                 mOnComputeInternalInsetsListener);
         mHandler.removeCallbacks(mAutoDim);
-        mHandler.removeCallbacks(mAutoHideNavigationHandle);
-        cancelHomeHandleFade();
         mHandler.removeCallbacks(mOnVariableDurationHomeLongClick);
         mHandler.removeCallbacks(mEnableLayoutTransitions);
         mNavBarHelper.removeNavTaskStateUpdater(mNavbarTaskbarStateUpdater);
         mPipOptional.ifPresent(mView::removePipExclusionBoundsChangeListener);
         mFrame = null;
+        mOrientationHandle = null;
         mContext.getContentResolver().unregisterContentObserver(mNavBarObserver);
     }
 
@@ -1021,6 +962,137 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
             refreshLayout(ld);
         }
         repositionNavigationBar(rotation);
+        if (canShowSecondaryHandle()) {
+            if (rotation != mCurrentRotation) {
+                mCurrentRotation = rotation;
+                orientSecondaryHomeHandle();
+            }
+        }
+    }
+
+    private void initSecondaryHomeHandleForRotation() {
+        if (mNavBarMode != NAV_BAR_MODE_GESTURAL) {
+            return;
+        }
+
+        mOrientationHandle = new QuickswitchOrientedNavHandle(mContext);
+        mOrientationHandle.setId(R.id.secondary_home_handle);
+
+        getBarTransitions().addDarkIntensityListener(mOrientationHandleIntensityListener);
+        mOrientationParams = new WindowManager.LayoutParams(0, 0,
+                WindowManager.LayoutParams.TYPE_NAVIGATION_BAR_PANEL,
+                WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                        | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+                        | WindowManager.LayoutParams.FLAG_SLIPPERY,
+                PixelFormat.TRANSLUCENT);
+        mOrientationParams.setTitle("SecondaryHomeHandle" + mContext.getDisplayId());
+        mOrientationParams.privateFlags |= PRIVATE_FLAG_NO_MOVE_ANIMATION
+                | WindowManager.LayoutParams.PRIVATE_FLAG_LAYOUT_SIZE_EXTENDED_BY_CUTOUT;
+        try {
+            mWindowManager.addView(mOrientationHandle, mOrientationParams);
+        } catch (WindowManager.InvalidDisplayException e) {
+            // Wrapping this in a try/catch to avoid crashes when a display is instantly removed
+            // after being added, and initialization hasn't finished yet.
+            Log.e(
+                    TAG,
+                    "Unable to add view to WindowManager. Display with id "
+                            + mDisplayId
+                            + " does not exist anymore",
+                    e);
+        }
+        mOrientationHandle.setVisibility(View.GONE);
+
+        logNavbarOrientation("initSecondaryHomeHandleForRotation");
+        mOrientationParams.setFitInsetsTypes(0 /* types*/);
+        mOrientationHandleGlobalLayoutListener =
+                () -> {
+                    if (mStartingQuickSwitchRotation == -1) {
+                        return;
+                    }
+
+                    RectF boundsOnScreen = mOrientationHandle.computeHomeHandleBounds();
+                    mOrientationHandle.mapRectFromViewToScreenCoords(boundsOnScreen, true);
+                    Rect boundsRounded = new Rect();
+                    boundsOnScreen.roundOut(boundsRounded);
+                    setOrientedHandleSamplingRegion(boundsRounded);
+                };
+        mOrientationHandle.getViewTreeObserver().addOnGlobalLayoutListener(
+                mOrientationHandleGlobalLayoutListener);
+    }
+
+    private void orientSecondaryHomeHandle() {
+        if (!canShowSecondaryHandle()) {
+            return;
+        }
+
+        if (mStartingQuickSwitchRotation == -1) {
+            resetSecondaryHandle();
+        } else {
+            int deltaRotation = deltaRotation(mCurrentRotation, mStartingQuickSwitchRotation);
+            if (mStartingQuickSwitchRotation == -1 || deltaRotation == -1) {
+                // Curious if starting quickswitch can change between the if check and our delta
+                Log.d(TAG, "secondary nav delta rotation: " + deltaRotation
+                        + " current: " + mCurrentRotation
+                        + " starting: " + mStartingQuickSwitchRotation);
+            }
+            int height = 0;
+            int width = 0;
+            Rect dispSize = mWindowManager.getCurrentWindowMetrics().getBounds();
+            mOrientationHandle.setDeltaRotation(deltaRotation);
+            switch (deltaRotation) {
+                case Surface.ROTATION_90:
+                case Surface.ROTATION_270:
+                    height = dispSize.height();
+                    width = mView.getHeight();
+                    break;
+                case Surface.ROTATION_180:
+                case Surface.ROTATION_0:
+                    // TODO(b/152683657): Need to determine best UX for this
+                    if (!mShowOrientedHandleForImmersiveMode) {
+                        resetSecondaryHandle();
+                        return;
+                    }
+                    width = dispSize.width();
+                    height = mView.getHeight();
+                    break;
+            }
+
+            mOrientationParams.gravity =
+                    deltaRotation == Surface.ROTATION_0 ? Gravity.BOTTOM :
+                            (deltaRotation == Surface.ROTATION_90 ? Gravity.LEFT : Gravity.RIGHT);
+            mOrientationParams.height = height;
+            mOrientationParams.width = width;
+            mWindowManager.updateViewLayout(mOrientationHandle, mOrientationParams);
+            mView.setVisibility(View.GONE);
+            mOrientationHandle.setVisibility(View.VISIBLE);
+            logNavbarOrientation("orientSecondaryHomeHandle");
+        }
+    }
+
+    private void resetSecondaryHandle() {
+        if (mOrientationHandle != null) {
+            // Case where nav mode is changed w/o ever invoking a quickstep
+            // mOrientedHandle is initialized lazily
+            mOrientationHandle.setVisibility(View.GONE);
+        }
+        mView.setVisibility(View.VISIBLE);
+        logNavbarOrientation("resetSecondaryHandle");
+        setOrientedHandleSamplingRegion(null);
+    }
+
+    /**
+     * Logging method for issues concerning Navbar/secondary handle visibility.
+     */
+    private void logNavbarOrientation(String methodName) {
+        boolean isViewVisible = (mView != null) && (mView.getVisibility() == View.VISIBLE);
+        boolean isSecondaryHandleVisible =
+                (mOrientationHandle != null) && (mOrientationHandle.getVisibility()
+                        == View.VISIBLE);
+        mNavbarOrientationTrackingLogger.logPrimaryAndSecondaryVisibility(methodName, isViewVisible,
+                mShowOrientedHandleForImmersiveMode, isSecondaryHandleVisible, mCurrentRotation,
+                mStartingQuickSwitchRotation);
     }
 
     private void parseCurrentSysuiState() {
@@ -1057,6 +1129,7 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
 
     public void dump(PrintWriter pw) {
         pw.println("NavigationBar (displayId=" + mDisplayId + "):");
+        pw.println("  mStartingQuickSwitchRotation=" + mStartingQuickSwitchRotation);
         pw.println("  mCurrentRotation=" + mCurrentRotation);
         pw.println("  mHomeButtonLongPressDurationMs=" + mHomeButtonLongPressDurationMs);
         pw.println("  mOverrideHomeButtonLongPressDurationMs="
@@ -1075,6 +1148,7 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         pw.println("  mScreenPinningActive=" + mScreenPinningActive);
         dumpBarTransitions(pw, "mNavigationBarView", getBarTransitions());
 
+        pw.println("  mOrientedHandleSamplingRegion: " + mOrientedHandleSamplingRegion);
         mView.dump(pw);
         mRegionSamplingHelper.dump(pw);
         if (mAutoHideController != null) {
@@ -1110,6 +1184,11 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
                 && mNavigationBarWindowState != state) {
             mNavigationBarWindowState = state;
             updateSystemUiStateFlags();
+            mShowOrientedHandleForImmersiveMode = state == WINDOW_STATE_HIDDEN;
+            if (mOrientationHandle != null
+                    && mStartingQuickSwitchRotation != -1) {
+                orientSecondaryHomeHandle();
+            }
             if (DEBUG_WINDOW_STATE) Log.d(TAG, "Navigation bar " + windowStateToString(state));
             setWindowVisible(isNavBarWindowVisible());
         }
@@ -1311,7 +1390,6 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
 
     private void notifyNavigationBarScreenOn() {
         mView.updateNavButtonIcons();
-        showNavigationHandleTemporarily();
     }
 
     private void prepareNavigationBarView() {
@@ -1324,9 +1402,6 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         ButtonDispatcher homeButton = mView.getHomeButton();
         homeButton.setOnTouchListener(this::onHomeTouch);
         homeButton.setNavBarButtonClickLogger(mNavBarButtonClickLogger);
-
-        ButtonDispatcher homeHandle = mView.getHomeHandle();
-        homeHandle.setOnTouchListener(this::onHomeHandleTouch);
 
         ButtonDispatcher backButton = mView.getBackButton();
         backButton.setNavBarButtonClickLogger(mNavBarButtonClickLogger);
@@ -1426,13 +1501,6 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         return false;
     }
 
-    private boolean onHomeHandleTouch(View v, MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            showNavigationHandleTemporarily();
-        }
-        return false;
-    }
-
     private void onVerticalChanged(boolean isVertical) {
         // This check can probably be safely removed. It only remained to reduce regression
         // risk for a broad change that removed the CentralSurfaces reference in the if block
@@ -1442,9 +1510,6 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
     }
 
     private boolean onNavigationTouch(View v, MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            showNavigationHandleTemporarily();
-        }
         if (mAutoHideController != null) {
             mAutoHideController.checkUserAutoHide(event);
         }
@@ -1456,28 +1521,9 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         if (!mView.isRecentsButtonVisible() && mScreenPinningActive) {
             return onLongPressBackHome(v);
         }
-        if (shouldDisableNavbarGestures()) {
-            return false;
-        }
-        mMetricsLogger.action(MetricsEvent.ACTION_ASSIST_LONG_PRESS);
-        mUiEventLogger.log(NavBarActionEvent.NAVBAR_ASSIST_LONGPRESS);
-        Bundle args = new Bundle();
-        args.putInt(
-                AssistManager.INVOCATION_TYPE_KEY,
-                AssistManager.INVOCATION_TYPE_HOME_BUTTON_LONG_PRESS);
-        // If Launcher has requested to override long press home, add a delay for the ripple.
-        // TODO(b/304146255): Remove this delay once we can exclude 3-button nav from screenshot.
-        boolean delayAssistInvocation = mAssistManagerLazy.get().shouldOverrideAssist(
-                AssistManager.INVOCATION_TYPE_HOME_BUTTON_LONG_PRESS);
-        // In practice, I think v should always be a KeyButtonView, but just being safe.
-        if (delayAssistInvocation && v instanceof KeyButtonView) {
-            ((KeyButtonView) v).setOnRippleInvisibleRunnable(
-                    () -> mAssistManagerLazy.get().startAssist(args));
-        } else {
-            mAssistManagerLazy.get().startAssist(args);
-        }
-        mCentralSurfacesOptionalLazy.get().ifPresent(CentralSurfaces::awakenDreams);
-        mView.abortCurrentGesture();
+        KeyButtonView keyButtonView = (KeyButtonView) v;
+        keyButtonView.sendEvent(KeyEvent.ACTION_DOWN, KeyEvent.FLAG_LONG_PRESS);
+        keyButtonView.sendAccessibilityEvent(AccessibilityEvent.TYPE_VIEW_LONG_CLICKED);
         return true;
     }
 
@@ -1668,7 +1714,6 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
     public void touchAutoDim() {
         getBarTransitions().setAutoDim(false);
         mHandler.removeCallbacks(mAutoDim);
-        showNavigationHandleTemporarily();
         int state = mStatusBarStateController.getState();
         if (state != StatusBarState.KEYGUARD && state != StatusBarState.SHADE_LOCKED) {
             mHandler.postDelayed(mAutoDim, AUTODIM_TIMEOUT_MS);
@@ -1873,6 +1918,10 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         };
     }
 
+    private boolean canShowSecondaryHandle() {
+        return mNavBarMode == NAV_BAR_MODE_GESTURAL && mOrientationHandle != null;
+    }
+
     private final UserTracker.Callback mUserChangedCallback =
             new UserTracker.Callback() {
                 @Override
@@ -1983,6 +2032,11 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         region.op(bounds, Region.Op.UNION);
     }
 
+    void setOrientedHandleSamplingRegion(Rect orientedHandleSamplingRegion) {
+        mOrientedHandleSamplingRegion = orientedHandleSamplingRegion;
+        mRegionSamplingHelper.updateSamplingRect();
+    }
+
     private Rect calculateSamplingRect() {
         mSamplingBounds.setEmpty();
         // TODO: Extend this to 2/3 button layout as well
@@ -2019,7 +2073,6 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
         } else {
             mRegionSamplingHelper.stop();
         }
-        
     }
 
     void onBarTransition(int newMode) {
@@ -2049,9 +2102,11 @@ public class NavigationBar extends ViewController<NavigationBarView> implements 
             // Update the window layout params when the nav mode changes as that will affect the
             // system gesture insets
             setNavBarMode(mode);
-            showNavigationHandleTemporarily();
             repositionNavigationBar(mCurrentRotation);
 
+            if (!canShowSecondaryHandle()) {
+                resetSecondaryHandle();
+            }
             mView.setShouldShowSwipeUpUi(mLauncherProxyService.shouldShowSwipeUpUI());
         }
     };

@@ -17,6 +17,9 @@
 package com.android.systemui.statusbar.pipeline.mobile.domain.interactor
 
 import android.content.Context
+import android.database.ContentObserver
+import android.os.UserHandle
+import android.provider.Settings
 import android.telephony.CarrierConfigManager
 import android.telephony.SubscriptionManager
 import android.telephony.SubscriptionManager.PROFILE_CLASS_PROVISIONING
@@ -26,11 +29,11 @@ import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.flags.FeatureFlagsClassic
 import com.android.systemui.flags.Flags.FILTER_PROVISIONING_NETWORK_SUBSCRIPTIONS
+import com.android.systemui.res.R
 import com.android.systemui.log.table.TableLogBuffer
 import com.android.systemui.log.table.logDiffsForTable
 import com.android.systemui.statusbar.core.NewStatusBarIcons
 import com.android.systemui.statusbar.pipeline.dagger.MobileSummaryLog
-import com.android.systemui.statusbar.pipeline.ims.data.repository.CommonImsRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.model.SubscriptionModel
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionRepository
 import com.android.systemui.statusbar.pipeline.mobile.data.repository.MobileConnectionsRepository
@@ -40,10 +43,12 @@ import com.android.systemui.statusbar.pipeline.shared.data.repository.Connectivi
 import com.android.systemui.statusbar.policy.data.repository.UserSetupRepository
 import com.android.systemui.util.CarrierConfigTracker
 import com.android.systemui.util.kotlin.mapDirect
+import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import java.lang.ref.WeakReference
 import javax.inject.Inject
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
@@ -131,15 +136,6 @@ interface MobileIconsInteractor {
     /** True if we're configured to force-hide the mobile icons and false otherwise. */
     val isForceHidden: Flow<Boolean>
 
-    /** True if we're configured to force-hide the roaming and false otherwise. */
-    val isRoamingForceHidden: Flow<Boolean>
-
-    /** True if we're configured to force-hide the hd (VoLTE/VoNR) and false otherwise. */
-    val isMobileHdForceHidden: Flow<Boolean>
-
-    /** True if we're configured to force-hide the hd (VoLTE/VoNR) and false otherwise. */
-    val isVoWifiForceHidden: Flow<Boolean>
-
     /**
      * True if the device-level service state (with -1 subscription id) reports emergency calls
      * only. This value is only useful when there are no other subscriptions OR all existing
@@ -166,7 +162,6 @@ constructor(
     connectivityRepository: ConnectivityRepository,
     userSetupRepo: UserSetupRepository,
     @Background private val scope: CoroutineScope,
-    commonImsRepo: CommonImsRepository,
     private val context: Context,
     private val featureFlagsClassic: FeatureFlagsClassic,
 ) : MobileIconsInteractor {
@@ -334,20 +329,55 @@ constructor(
             }
             .stateIn(scope, SharingStarted.WhileSubscribed(), emptyList())
 
+    private val separateSims: StateFlow<Boolean> =
+        conflatedCallbackFlow {
+                val observer =
+                    object : ContentObserver(null) {
+                        override fun onChange(selfChange: Boolean) {
+                            trySend(readSeparateSims())
+                        }
+                    }
+                context.contentResolver.registerContentObserver(
+                    Settings.System.getUriFor(SEPARATE_SIM_ICONS),
+                    false,
+                    observer,
+                    UserHandle.USER_ALL,
+                )
+                trySend(readSeparateSims())
+                awaitClose { context.contentResolver.unregisterContentObserver(observer) }
+            }
+            .stateIn(scope, SharingStarted.WhileSubscribed(), readSeparateSims())
+
+    private fun readSeparateSims(): Boolean =
+        Settings.System.getIntForUser(
+            context.contentResolver,
+            SEPARATE_SIM_ICONS,
+            if (context.resources.getBoolean(R.bool.config_rrSeparateSimIcons)) 1 else 0,
+            UserHandle.USER_CURRENT,
+        ) == 1
+
     override val isStackable =
         if (NewStatusBarIcons.isEnabled) {
-            icons.flatMapLatest { icons ->
-                if (icons.isEmpty()) {
+            separateSims.flatMapLatest { separate ->
+                if (separate) {
                     flowOf(false)
                 } else {
-                    combine(icons.map { it.signalLevelIcon }) { signalLevelIcons ->
-                        // These are only stackable if:
-                        // - They are cellular
-                        // - There's exactly two
-                        // - They have the same number of levels
-                        signalLevelIcons
-                            .filterIsInstance<SignalIconModel.CellularTypeIconModel.Cellular>()
-                            .let { it.size == 2 && it[0].numberOfLevels == it[1].numberOfLevels }
+                    icons.flatMapLatest { icons ->
+                        if (icons.isEmpty()) {
+                            flowOf(false)
+                        } else {
+                            combine(icons.map { it.signalLevelIcon }) { signalLevelIcons ->
+                                // These are only stackable if:
+                                // - They are cellular
+                                // - There's exactly two
+                                // - They have the same number of levels
+                                signalLevelIcons
+                                    .filterIsInstance<SignalIconModel.CellularTypeIconModel.Cellular>()
+                                    .let {
+                                        it.size == 2 && it[0].numberOfLevels == it[1].numberOfLevels
+                                    }
+                            }
+                        }
                     }
                 }
             }
@@ -452,21 +482,6 @@ constructor(
             .map { it.contains(ConnectivitySlot.MOBILE) }
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
-    override val isRoamingForceHidden: Flow<Boolean> =
-        connectivityRepository.forceHiddenSlots
-            .map { it.contains(ConnectivitySlot.ROAMING) }
-            .stateIn(scope, SharingStarted.WhileSubscribed(), false)
-
-    override val isMobileHdForceHidden: Flow<Boolean> =
-        commonImsRepo.imsIconState
-            .map { !it.showHdIcon }
-            .stateIn(scope, SharingStarted.WhileSubscribed(), true)
-
-    override val isVoWifiForceHidden: Flow<Boolean> =
-        commonImsRepo.imsIconState
-            .map { !it.showVowifiIcon }
-            .stateIn(scope, SharingStarted.WhileSubscribed(), true)
-
     override val isDeviceInEmergencyCallsOnlyMode: Flow<Boolean> =
         mobileConnectionsRepo.isDeviceEmergencyCallCapable
 
@@ -486,9 +501,6 @@ constructor(
                 defaultMobileIconGroup,
                 isDefaultConnectionFailed,
                 isForceHidden,
-                isRoamingForceHidden,
-                isMobileHdForceHidden,
-                isVoWifiForceHidden,
                 mobileConnectionsRepo.getRepoForSubId(subId),
                 context,
             )
@@ -496,5 +508,6 @@ constructor(
 
     companion object {
         private const val LOGGING_PREFIX = "Intr"
+        private const val SEPARATE_SIM_ICONS = "rr_separate_sim_icons"
     }
 }

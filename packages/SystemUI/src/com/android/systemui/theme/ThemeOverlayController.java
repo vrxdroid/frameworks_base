@@ -25,16 +25,11 @@ import static com.android.systemui.monet.ColorScheme.GOOGLE_BLUE;
 import static com.android.systemui.theme.ThemeOverlayApplier.COLOR_SOURCE_HOME;
 import static com.android.systemui.theme.ThemeOverlayApplier.COLOR_SOURCE_LOCK;
 import static com.android.systemui.theme.ThemeOverlayApplier.COLOR_SOURCE_PRESET;
-import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_CATEGORY_BG_COLOR;
 import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_CATEGORY_ACCENT_COLOR;
 import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_CATEGORY_DYNAMIC_COLOR;
 import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_CATEGORY_SYSTEM_PALETTE;
 import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_CATEGORY_THEME_STYLE;
 import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_COLOR_BOTH;
-import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_LUMINANCE_FACTOR;
-import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_CHROMA_FACTOR;
-import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_WHOLE_PALETTE;
-import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_TINT_BACKGROUND;
 import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_COLOR_INDEX;
 import static com.android.systemui.theme.ThemeOverlayApplier.OVERLAY_COLOR_SOURCE;
 import static com.android.systemui.theme.ThemeOverlayApplier.TIMESTAMP_FIELD;
@@ -57,7 +52,6 @@ import android.content.theming.ThemeStyle;
 import android.database.ContentObserver;
 import android.graphics.Color;
 import android.net.Uri;
-import android.os.SystemProperties;
 import android.os.Handler;
 import android.os.UserHandle;
 import android.os.UserManager;
@@ -89,20 +83,23 @@ import com.android.systemui.keyguard.shared.model.KeyguardState;
 import com.android.systemui.monet.ColorScheme;
 import com.android.systemui.monet.DynamicColors;
 import com.android.systemui.settings.UserTracker;
-import com.android.systemui.statusbar.policy.ConfigurationController;
-import com.android.systemui.statusbar.policy.ConfigurationController.ConfigurationListener;
 import com.android.systemui.statusbar.policy.DeviceProvisionedController;
 import com.android.systemui.statusbar.policy.DeviceProvisionedController.DeviceProvisionedListener;
 import com.android.systemui.user.utils.UserScopedService;
 import com.android.systemui.util.kotlin.JavaAdapter;
 import com.android.systemui.util.settings.SecureSettings;
 
+import com.google.ux.material.libmonet.contrast.Contrast;
 import com.google.ux.material.libmonet.dynamiccolor.DynamicColor;
+import com.google.ux.material.libmonet.dynamiccolor.DynamicScheme;
 import com.google.ux.material.libmonet.dynamiccolor.MaterialDynamicColors;
 import com.google.ux.material.libmonet.hct.Hct;
+import com.google.ux.material.libmonet.palettes.TonalPalette;
 
 import kotlinx.coroutines.flow.Flow;
 import kotlinx.coroutines.flow.StateFlow;
+
+import lineageos.providers.LineageSettings;
 
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -135,8 +132,6 @@ import javax.inject.Inject;
 public class ThemeOverlayController implements CoreStartable, Dumpable {
     protected static final String TAG = "ThemeOverlayController";
     private static final boolean DEBUG = false;
-    protected static final String OVERLAY_BERRY_BLACK_THEME =
-            "com.android.system.theme.black";
 
     private static final String KEY_COLOR_PALETTE_VERSION = "global_color_palette_version";
 
@@ -153,7 +148,6 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
     private final Context mContext;
     private final boolean mIsMonetEnabled;
     private final UserTracker mUserTracker;
-    private final ConfigurationController mConfigurationController;
     private final DeviceProvisionedController mDeviceProvisionedController;
     private final Resources mResources;
     // Current wallpaper colors associated to a user.
@@ -170,6 +164,23 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
     protected int mMainWallpaperColor = Color.TRANSPARENT;
     // UI contrast as reported by UiModeManager
     private double mContrast = 0.0;
+    // RR: Remixer accent shade, -SHADE_MAX (darker) to SHADE_MAX (lighter)
+    private static final String ACCENT_SHADE = "rr_accent_shade";
+    private static final int SHADE_MAX = 5;
+    private static final double SHADE_STEP = 0.2;
+    private double mShadeGamma = 1.0;
+    // RR: Remixer accent saturation, percent of the accent palettes' chroma, 0 to SATURATION_MAX
+    private static final String ACCENT_SATURATION = "rr_accent_saturation";
+    private static final int SATURATION_MAX = 200;
+    private double mSaturation = 1.0;
+    // RR: Remixer vivid accent, for presets and custom accents: accent fills at full strength,
+    // pastels and greys without the seed's tint
+    private static final String ACCENT_VIVID = "rr_accent_vivid";
+    private static final List<String> VIVID_FILLS = Arrays.asList("primary", "primary_dim",
+            "surface_tint", "shade_active", "clock_hour", "weather_temp", "brand_a");
+    private static final double VIVID_LIGHT_TONE = 44;
+    private boolean mVivid;
+    private double mVividTone;
     // Theme variant: Vibrant, Tonal, Expressive, etc
     @VisibleForTesting
     @ThemeStyle.Type
@@ -199,22 +210,6 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
     private boolean mDeferredThemeEvaluation;
     // Determines if we should ignore THEME_CUSTOMIZATION_OVERLAY_PACKAGES setting changes.
     private boolean mSkipSettingChange;
-
-    private final ConfigurationListener mConfigurationListener =
-            new ConfigurationListener() {
-                @Override
-                public void onThemeChanged() {
-                    setBootColorProps();
-                }
-
-                @Override
-                public void onUiModeChanged() {
-                    if (mSecureSettings.getInt(Settings.Secure.BERRY_BLACK_THEME, 0) == 1) {
-                        Log.i(TAG, "Re-applying theme on UI change");
-                        reevaluateSystemTheme(true /* forceReload */);
-                    }
-                }
-            };
 
     private final DeviceProvisionedListener mDeviceProvisionedListener =
             new DeviceProvisionedListener() {
@@ -400,10 +395,9 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
                     && !isSeedColorSet(jsonObject, wallpaperColors)) {
                 mSkipSettingChange = true;
                 if (jsonObject.has(OVERLAY_CATEGORY_ACCENT_COLOR) || jsonObject.has(
-                        OVERLAY_CATEGORY_SYSTEM_PALETTE) || jsonObject.has(OVERLAY_CATEGORY_BG_COLOR)) {
+                        OVERLAY_CATEGORY_SYSTEM_PALETTE)) {
                     jsonObject.remove(OVERLAY_CATEGORY_DYNAMIC_COLOR);
                     jsonObject.remove(OVERLAY_CATEGORY_ACCENT_COLOR);
-                    jsonObject.remove(OVERLAY_CATEGORY_BG_COLOR);
                     jsonObject.remove(OVERLAY_CATEGORY_SYSTEM_PALETTE);
                     jsonObject.remove(OVERLAY_COLOR_INDEX);
                 }
@@ -485,11 +479,10 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
             UiModeManager uiModeManager, // TODO(b/362682063) legacy argument, remove
             UserScopedService<UiModeManager> uiModeManagerProvider,
             ActivityManager activityManager,
-            SystemPropertiesHelper systemPropertiesHelper,
-            ConfigurationController configurationController) {
+            SystemPropertiesHelper systemPropertiesHelper
+    ) {
         mContext = context;
         mIsMonetEnabled = featureFlags.isEnabled(Flags.MONET);
-        mConfigurationController = configurationController;
         mDeviceProvisionedController = deviceProvisionedController;
         mBroadcastDispatcher = broadcastDispatcher;
         mUserManager = userManager;
@@ -554,8 +547,51 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
         uiModeManager.addContrastChangeListener(mMainExecutor, mContrastChangeListener);
         mContrast = uiModeManager.getContrast();
 
+        mSecureSettings.registerContentObserverForUserSync(
+                LineageSettings.Secure.getUriFor(LineageSettings.Secure.BERRY_BLACK_THEME),
+                false,
+                new ContentObserver(mBgHandler) {
+                    @Override
+                    public void onChange(boolean selfChange, Collection<Uri> collection, int flags,
+                            int userId) {
+                        if (DEBUG) Log.d(TAG, "Overlay changed for user: " + userId);
+                        if (mUserTracker.getUserId() != userId) {
+                            return;
+                        }
+                        if (!mDeviceProvisionedController.isUserSetup(userId)) {
+                            Log.i(TAG, "Theme application deferred when setting changed.");
+                            mDeferredThemeEvaluation = true;
+                            return;
+                        }
+                        reevaluateSystemTheme(true /* forceReload */);
+                    }
+                },
+                UserHandle.USER_ALL);
+
+        ContentObserver accentObserver = new ContentObserver(mBgHandler) {
+            @Override
+            public void onChange(boolean selfChange, Collection<Uri> collection, int flags,
+                    int userId) {
+                if (mUserTracker.getUserId() != userId
+                        || !mDeviceProvisionedController.isUserSetup(userId)) {
+                    return;
+                }
+                reevaluateSystemTheme(true /* forceReload */);
+            }
+        };
+        mSecureSettings.registerContentObserverForUserSync(ACCENT_SHADE, false, accentObserver,
+                UserHandle.USER_ALL);
+        mSecureSettings.registerContentObserverForUserSync(ACCENT_SATURATION, false, accentObserver,
+                UserHandle.USER_ALL);
+        mSecureSettings.registerContentObserverForUserSync(ACCENT_VIVID, false, accentObserver,
+                UserHandle.USER_ALL);
+
+        // All wallpaper color and keyguard logic only applies when Monet is enabled.
+        if (!mIsMonetEnabled) {
+            return;
+        }
+
         mUserTracker.addCallback(mUserTrackerCallback, mMainExecutor);
-        mConfigurationController.addCallback(mConfigurationListener);
         mDeviceProvisionedController.addCallback(mDeviceProvisionedListener);
 
 
@@ -640,23 +676,19 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
             }
         };
 
-        // To set props without needing an overlay change, Usually the props are only set when you first change wallpaper i.e after overlay change.
-        // we wish to avoid this, call setBootColorProps at the start of service, this will set props on boot so by the time you first reboot,
-        // boot colors would already be there and bootanim would be colored.
-        setBootColorProps();
-    }
-
-    private void setBootColorProps() {
-        // persist.bootanim.color1, persist.bootanim.color2, persist.bootanim.color3, persist.bootanim.color4
-        int[] bootColors = {android.R.color.system_accent3_100, android.R.color.system_accent1_300, android.R.color.system_accent2_500, android.R.color.system_accent1_100};
-        try {
-            for (int i = 0; i < bootColors.length; i++) {
-                String color = String.valueOf(mResources.getColor(bootColors[i]));
-                SystemProperties.set(String.format("persist.bootanim.color%d", i + 1), color);
-                Log.d("ThemeOverlayController", String.format("Writing boot color boot animation colors: %d %s", i, color));
-            }
-        } catch (RuntimeException e) {
-            Log.w("ThemeOverlayController", "Cannot set sysprop. Look for 'init' and 'dmesg' logs for more info.");
+        if (themeOverlayControllerWakefulnessDeprecation()) {
+            mJavaAdapter.alwaysCollectFlow(
+                    mKeyguardTransitionInteractor.isFinishedIn(KeyguardState.DOZING),
+                    isFinishedInDozing -> {
+                        if (isFinishedInDozing) whenAsleepHandler.run();
+                    });
+        } else {
+            mWakefulnessLifecycle.addObserver(new WakefulnessLifecycle.Observer() {
+                @Override
+                public void onFinishedGoingToSleep() {
+                    whenAsleepHandler.run();
+                }
+            });
         }
     }
 
@@ -716,34 +748,33 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
     }
 
     private void createOverlays(int color) {
-        final float luminanceFactor = fetchLuminanceFactorFromSetting();
-        final float chromaFactor = fetchChromaFactorFromSetting();
-        final boolean wholePalette = fetchWholePaletteFromSetting();
-        final boolean tintBg = fetchTintBackgroundFromSetting();
-        final Integer bgColor = fetchBgColorFromSetting();
-        mDarkColorScheme = new ColorScheme(color, true /* isDark */, mThemeStyle, mContrast,
-                luminanceFactor, chromaFactor, wholePalette, tintBg, bgColor);
-        mLightColorScheme = new ColorScheme(color, false /* isDark */, mThemeStyle, mContrast,
-                luminanceFactor, chromaFactor, wholePalette, tintBg, bgColor);
+        // RR: Remixer presets store CONTENT; render them as tonal spot at the seed's chroma.
+        if (mThemeStyle == ThemeStyle.CONTENT) {
+            mDarkColorScheme = new ColorScheme(color, true /* isDark */, mContrast, true);
+            mLightColorScheme = new ColorScheme(color, false /* isDark */, mContrast, true);
+        } else {
+            mDarkColorScheme = new ColorScheme(color, true /* isDark */, mThemeStyle, mContrast);
+            mLightColorScheme = new ColorScheme(color, false /* isDark */, mThemeStyle, mContrast);
+        }
         mColorScheme = isNightMode() ? mDarkColorScheme : mLightColorScheme;
+        int shade = mSecureSettings.getIntForUser(ACCENT_SHADE, 0, mUserTracker.getUserId());
+        mShadeGamma = Math.pow(2, -Math.max(-SHADE_MAX, Math.min(SHADE_MAX, shade)) * SHADE_STEP);
+        int saturation = mSecureSettings.getIntForUser(ACCENT_SATURATION, 100,
+                mUserTracker.getUserId());
+        mSaturation = Math.max(0, Math.min(SATURATION_MAX, saturation)) / 100.0;
+        mVivid = mThemeStyle == ThemeStyle.CONTENT
+                && mSecureSettings.getIntForUser(ACCENT_VIVID, 1, mUserTracker.getUserId()) != 0;
+        mVividTone = vividTone(mDarkColorScheme.getMaterialScheme());
 
         mAccentOverlay = newFabricatedOverlay("accent");
-        assignColorsToOverlay(mAccentOverlay,
-                DynamicColors.getAllAccentPalette(luminanceFactor, chromaFactor, wholePalette));
+        assignColorsToOverlay(mAccentOverlay, DynamicColors.getAllAccentPalette());
 
         mNeutralOverlay = newFabricatedOverlay("neutral");
-        if (tintBg) {
-            assignColorsToOverlay(mNeutralOverlay,
-                    DynamicColors.getAllNeutralPalette(luminanceFactor, chromaFactor, wholePalette),
-                    true);
-        } else {
-            assignColorsToOverlay(mNeutralOverlay, DynamicColors.getAllNeutralPalette(), true);
-        }
+        assignColorsToOverlay(mNeutralOverlay, DynamicColors.getAllNeutralPalette());
 
         mDynamicOverlay = newFabricatedOverlay("dynamic");
         // Themed Colors
-        assignColorsToOverlay(mDynamicOverlay, DynamicColors.getAllDynamicColorsMapped(), false,
-                tintBg ? luminanceFactor : 1f, tintBg ? chromaFactor : 1f);
+        assignColorsToOverlay(mDynamicOverlay, DynamicColors.getAllDynamicColorsMapped());
         // Fixed Colors
         assignColorsToOverlay(mDynamicOverlay, DynamicColors.getFixedColorsMapped());
         // Custom Colors
@@ -752,53 +783,105 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
 
     private void assignColorsToOverlay(FabricatedOverlay overlay,
             List<Pair<String, DynamicColor>> colors) {
-        assignColorsToOverlay(overlay, colors, false);
-    }
-
-    private void assignColorsToOverlay(FabricatedOverlay overlay,
-            List<Pair<String, DynamicColor>> colors, boolean useBgScheme) {
-        assignColorsToOverlay(overlay, colors, useBgScheme, 1f, 1f);
-    }
-
-    private void assignColorsToOverlay(FabricatedOverlay overlay,
-            List<Pair<String, DynamicColor>> colors, boolean useBgScheme,
-            float luminanceFactor, float chromaFactor) {
-        final boolean hasFactors = luminanceFactor != 1f || chromaFactor != 1f;
         colors.forEach(p -> {
             String prefix = "android:color/system_" + p.first;
-            final boolean bg = useBgScheme || isBackgroundToken(p.first);
 
-            int light = p.second.getArgb(bg
-                    ? mLightColorScheme.getBgMaterialScheme()
-                    : mLightColorScheme.getMaterialScheme());
-            int dark = p.second.getArgb(bg
-                    ? mDarkColorScheme.getBgMaterialScheme()
-                    : mDarkColorScheme.getMaterialScheme());
-            if (hasFactors && isBackgroundToken(p.first)) {
-                light = applyFactors(light, luminanceFactor, chromaFactor);
-                dark = applyFactors(dark, luminanceFactor, chromaFactor);
-            }
-
-            overlay.setResourceValue(prefix + "_light", TYPE_INT_COLOR_ARGB8, light, null);
-            overlay.setResourceValue(prefix + "_dark", TYPE_INT_COLOR_ARGB8, dark, null);
+            overlay.setResourceValue(prefix + "_light", TYPE_INT_COLOR_ARGB8,
+                    shadedArgb(p.second, mLightColorScheme.getMaterialScheme()), null);
+            overlay.setResourceValue(prefix + "_dark", TYPE_INT_COLOR_ARGB8,
+                    shadedArgb(p.second, mDarkColorScheme.getMaterialScheme()), null);
         });
     }
 
-    private static int applyFactors(int argb, float luminanceFactor, float chromaFactor) {
-        final Hct hct = Hct.fromInt(argb);
-        hct.setChroma(hct.getChroma() * chromaFactor);
-        hct.setTone(Math.max(0d, Math.min(100d, hct.getTone() * luminanceFactor)));
-        return hct.toInt();
+    /**
+     * Applies the vivid accent, then the accent shade as a tone curve and the accent saturation
+     * as a chroma scale on the accent palettes. Foregrounds on accent backgrounds keep their
+     * original contrast, up to 4.5:1.
+     */
+    private int shadedArgb(DynamicColor color, DynamicScheme scheme) {
+        int argb = color.getArgb(scheme);
+        boolean accent = isAccent(color, scheme);
+        double saturation = accent ? mSaturation : 1.0;
+        if (mShadeGamma == 1.0 && saturation == 1.0 && !mVivid) {
+            return argb;
+        }
+        double tone = color.getTone(scheme);
+        double shaded = tone;
+        DynamicColor background = color.isBackground || color.background == null
+                ? null : color.background.apply(scheme);
+        if (background != null && isAccent(background, scheme)
+                && !vividFill(color, scheme, tone)) {
+            double backgroundTone = background.getTone(scheme);
+            double drawn = drawnTone(background, scheme, backgroundTone);
+            double target = Math.min(Contrast.RATIO_45,
+                    Contrast.ratioOfTones(tone, backgroundTone));
+            shaded = Contrast.ratioOfTones(tone, drawn) >= target
+                    ? tone : DynamicColor.foregroundTone(drawn, target);
+        } else if (accent) {
+            shaded = drawnTone(color, scheme, tone);
+        }
+        TonalPalette palette = color.palette.apply(scheme);
+        double hue = palette.getHue();
+        double chroma = palette.getChroma()
+                * (color.chromaMultiplier == null ? 1 : color.chromaMultiplier.apply(scheme));
+        double vivid = chroma;
+        if (mVivid) {
+            if (palette == scheme.primaryPalette) {
+                if (hue >= 5 && hue <= 30) {
+                    hue += 4;
+                }
+                if (scheme.isDark && "surface_effect_0".equals(color.name)) {
+                    vivid = Math.min(chroma, 18);
+                } else if (shaded >= 85) {
+                    vivid = Math.min(chroma, 4);
+                }
+            } else if (palette == scheme.secondaryPalette) {
+                vivid = Math.min(chroma, 6);
+            } else if (palette == scheme.neutralPalette
+                    || palette == scheme.neutralVariantPalette) {
+                vivid = Math.min(chroma, 1);
+            }
+        }
+        if (shaded == tone && hue == palette.getHue() && vivid == chroma && saturation == 1.0) {
+            return argb;
+        }
+        return (Hct.from(hue, vivid * saturation, shaded).toInt() & 0x00FFFFFF)
+                | (argb & 0xFF000000);
     }
 
-    private static boolean isBackgroundToken(String token) {
-        if ("surface_tint".equals(token)) return false;
-        return token.startsWith("surface")
-                || token.startsWith("on_surface")
-                || token.startsWith("inverse_surface")
-                || token.startsWith("background")
-                || "inverse_on_surface".equals(token)
-                || "on_background".equals(token);
+    /** The tone an accent color is drawn at: vivid fills move to full strength, then shade. */
+    private double drawnTone(DynamicColor color, DynamicScheme scheme, double tone) {
+        if (vividFill(color, scheme, tone)) {
+            tone = scheme.isDark ? mVividTone : VIVID_LIGHT_TONE;
+        }
+        return mShadeGamma == 1.0 ? tone : shadeTone(tone);
+    }
+
+    /** Accent fills that move to full strength: tone 65 and up in dark, the shade's in light. */
+    private boolean vividFill(DynamicColor color, DynamicScheme scheme, double tone) {
+        return mVivid && VIVID_FILLS.contains(color.name)
+                && color.palette.apply(scheme) == scheme.primaryPalette
+                && (scheme.isDark ? tone >= 65 : "shade_active".equals(color.name));
+    }
+
+    /** From red's peak at tone 53, the first tone that still reads as text on dark cards. */
+    private static double vividTone(DynamicScheme scheme) {
+        double card = new MaterialDynamicColors().surfaceContainerHigh().getTone(scheme);
+        double tone = 53;
+        while (tone < 75 && Contrast.ratioOfTones(tone, card) < Contrast.RATIO_45) {
+            tone += 0.5;
+        }
+        return tone;
+    }
+
+    private double shadeTone(double tone) {
+        return 100.0 * Math.pow(Math.max(0, Math.min(100, tone)) / 100.0, mShadeGamma);
+    }
+
+    private static boolean isAccent(DynamicColor color, DynamicScheme scheme) {
+        TonalPalette palette = color.palette.apply(scheme);
+        return palette == scheme.primaryPalette || palette == scheme.secondaryPalette
+                || palette == scheme.tertiaryPalette;
     }
 
     /**
@@ -891,20 +974,19 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
                 categoryToPackage.remove(OVERLAY_CATEGORY_SYSTEM_PALETTE);
                 categoryToPackage.remove(OVERLAY_CATEGORY_ACCENT_COLOR);
                 categoryToPackage.remove(OVERLAY_CATEGORY_DYNAMIC_COLOR);
-                categoryToPackage.remove(OVERLAY_CATEGORY_BG_COLOR);
             } catch (NumberFormatException e) {
                 // This is a package name. All good, let's continue
             }
         }
 
-        boolean isBlackMode = (Settings.Secure.getIntForUser(
-                mContext.getContentResolver(), Settings.Secure.BERRY_BLACK_THEME,
-                0, currentUser) == 1) && isNightMode();
+        final boolean useBlackTheme = LineageSettings.Secure.getIntForUser(
+                mContext.getContentResolver(), LineageSettings.Secure.BERRY_BLACK_THEME,
+                0, currentUser) == 1;
 
         // Compatibility with legacy themes, where full packages were defined, instead of just
         // colors.
         if (!categoryToPackage.containsKey(OVERLAY_CATEGORY_SYSTEM_PALETTE)
-                && mNeutralOverlay != null && !isBlackMode) {
+                && mNeutralOverlay != null) {
             categoryToPackage.put(OVERLAY_CATEGORY_SYSTEM_PALETTE,
                     mNeutralOverlay.getIdentifier());
         }
@@ -940,29 +1022,27 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
 
         if (mNeedsOverlayCreation) {
             mNeedsOverlayCreation = false;
-            fOverlays = new FabricatedOverlay[isBlackMode ? 2 : 3];
-            int c = 0;
-            fOverlays[c++] = mAccentOverlay;
-            if (!isBlackMode) {
-                fOverlays[c++] = mNeutralOverlay;
-            }
-            fOverlays[c++] = mDynamicOverlay;
+            fOverlays = new FabricatedOverlay[] {
+                    mAccentOverlay, mNeutralOverlay, mDynamicOverlay
+            };
         }
 
         mThemeManager.applyCurrentUserOverlays(categoryToPackage, fOverlays, currentUser,
-                managedProfiles, onCompleteCallback, isBlackMode);
+                managedProfiles, onCompleteCallback, useBlackTheme);
+
     }
 
     @ThemeStyle.Type
     private int fetchThemeStyleFromSetting() {
         // Allow-list of Style objects that can be created from a setting string, i.e. can be
         // used as a system-wide theme.
-        // - Content intentionally excluded, intended for media player, not system-wide
+        // - Content marks Remixer accent presets; createOverlays renders it as tonal spot at
+        //   the seed's chroma, so presets with close hues stay distinct.
         @ThemeStyle.Type List<Integer> validStyles = new ArrayList<>(
                 Arrays.asList(ThemeStyle.EXPRESSIVE,
                         ThemeStyle.SPRITZ, ThemeStyle.TONAL_SPOT, ThemeStyle.FRUIT_SALAD,
                         ThemeStyle.RAINBOW, ThemeStyle.VIBRANT,
-                        ThemeStyle.MONOCHROMATIC));
+                        ThemeStyle.MONOCHROMATIC, ThemeStyle.CONTENT));
 
         @ThemeStyle.Type int style = mThemeStyle;
         final String overlayPackageJson = mSecureSettings.getStringForUser(
@@ -1056,84 +1136,6 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
                 isWallpaper ? COLOR_SOURCE_HOME : COLOR_SOURCE_PRESET);
     }
 
-    private float fetchLuminanceFactorFromSetting() {
-        final String overlayPackageJson = mSecureSettings.getStringForUser(
-                Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES,
-                mUserTracker.getUserId());
-        if (!TextUtils.isEmpty(overlayPackageJson)) {
-            try {
-                JSONObject object = new JSONObject(overlayPackageJson);
-                float res = (float) object.optDouble(OVERLAY_LUMINANCE_FACTOR, 1d);
-                return res != 0f ? res : 1f;
-            } catch (JSONException | IllegalArgumentException e) {
-                Log.i(TAG, "Failed to parse THEME_CUSTOMIZATION_OVERLAY_PACKAGES.", e);
-            }
-        }
-        return 1f;
-    }
-
-    private float fetchChromaFactorFromSetting() {
-        final String overlayPackageJson = mSecureSettings.getStringForUser(
-                Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES,
-                mUserTracker.getUserId());
-        if (!TextUtils.isEmpty(overlayPackageJson)) {
-            try {
-                JSONObject object = new JSONObject(overlayPackageJson);
-                float res = (float) object.optDouble(OVERLAY_CHROMA_FACTOR, 1d);
-                return res != 0f ? res : 1f;
-            } catch (JSONException | IllegalArgumentException e) {
-                Log.i(TAG, "Failed to parse THEME_CUSTOMIZATION_OVERLAY_PACKAGES.", e);
-            }
-        }
-        return 1f;
-    }
-
-    private boolean fetchWholePaletteFromSetting() {
-        final String overlayPackageJson = mSecureSettings.getStringForUser(
-                Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES,
-                mUserTracker.getUserId());
-        if (!TextUtils.isEmpty(overlayPackageJson)) {
-            try {
-                JSONObject object = new JSONObject(overlayPackageJson);
-                return object.optInt(OVERLAY_WHOLE_PALETTE, 0) == 1;
-            } catch (JSONException | IllegalArgumentException e) {
-                Log.i(TAG, "Failed to parse THEME_CUSTOMIZATION_OVERLAY_PACKAGES.", e);
-            }
-        }
-        return false;
-    }
-
-    private boolean fetchTintBackgroundFromSetting() {
-        final String overlayPackageJson = mSecureSettings.getStringForUser(
-                Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES,
-                mUserTracker.getUserId());
-        if (!TextUtils.isEmpty(overlayPackageJson)) {
-            try {
-                JSONObject object = new JSONObject(overlayPackageJson);
-                return object.optInt(OVERLAY_TINT_BACKGROUND, 0) == 1;
-            } catch (JSONException | IllegalArgumentException e) {
-                Log.i(TAG, "Failed to parse THEME_CUSTOMIZATION_OVERLAY_PACKAGES.", e);
-            }
-        }
-        return false;
-    }
-
-    private Integer fetchBgColorFromSetting() {
-        final String overlayPackageJson = mSecureSettings.getStringForUser(
-                Settings.Secure.THEME_CUSTOMIZATION_OVERLAY_PACKAGES,
-                mUserTracker.getUserId());
-        if (!TextUtils.isEmpty(overlayPackageJson)) {
-            try {
-                JSONObject object = new JSONObject(overlayPackageJson);
-                int res = object.optInt(OVERLAY_CATEGORY_BG_COLOR);
-                return res != 0 ? res : null;
-            } catch (JSONException | IllegalArgumentException e) {
-                Log.i(TAG, "Failed to parse THEME_CUSTOMIZATION_OVERLAY_PACKAGES.", e);
-            }
-        }
-        return null;
-    }
-
     /**
      * Returns whether the cached wallpaper colors need to be updated based on which screen was
      * updated. Wallpaper colors only need update if the home wallpaper changes.
@@ -1163,5 +1165,8 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
         pw.println("mAcceptColorEvents=" + mAcceptColorEvents);
         pw.println("mDeferredThemeEvaluation=" + mDeferredThemeEvaluation);
         pw.println("mThemeStyle=" + mThemeStyle);
+        pw.println("mShadeGamma=" + mShadeGamma);
+        pw.println("mSaturation=" + mSaturation);
+        pw.println("mVivid=" + mVivid + " mVividTone=" + mVividTone);
     }
 }

@@ -1224,12 +1224,7 @@ public class ScreenDecorations implements
                 }
             }
         }
-        if (!DEBUG_DISABLE_SCREEN_DECORATIONS) {
-            mRoundedCornerResDelegate.dump(pw, args);
-        } else {
-            pw.println("  RoundedCornerResDelegate state:" +
-                       " skipped due to ScreenDecorations disabled");
-        }
+        mRoundedCornerResDelegate.dump(pw, args);
         mDebugRoundedCornerDelegate.dump(pw);
     }
 

@@ -17,6 +17,7 @@
 package com.android.systemui.globalactions;
 
 import android.content.Context;
+import android.content.res.Resources;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewGroup;
@@ -36,6 +37,7 @@ import com.android.systemui.res.R;
 public class GlobalActionsLayoutLite extends GlobalActionsLayout {
     private View mLastView;
     private final Set<Integer> mCurrentIds = new HashSet<>();
+    private boolean mSingleColumn;
 
     public GlobalActionsLayoutLite(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -54,12 +56,17 @@ public class GlobalActionsLayoutLite extends GlobalActionsLayout {
         return null;
     }
 
+    /** One action per row, for the restart options panel. */
+    public void setSingleColumn(boolean singleColumn) {
+        mSingleColumn = singleColumn;
+    }
+
     @Override
     public void onUpdateList() {
         super.onUpdateList();
-        int nElementsWrap = getResources().getInteger(
+        int nElementsWrap = mSingleColumn ? 1 : getResources().getInteger(
                 com.android.systemui.res.R.integer.power_menu_lite_max_columns);
-        int nChildren = getListView().getChildCount() - 1; // don't count flow element
+        int nChildren = getListView().getChildCount() - 2; // don't count flow and hero card
 
         // Avoid having just one action on the last row if there are more than 2 columns because
         // it looks unbalanced. Instead, bring the column size down to balance better.
@@ -68,6 +75,22 @@ public class GlobalActionsLayoutLite extends GlobalActionsLayout {
         }
         Flow flow = findViewById(R.id.list_flow);
         flow.setMaxElementsWrap(nElementsWrap);
+        flow.setVerticalGap(getResources().getDimensionPixelSize(mSingleColumn
+                ? R.dimen.rr_power_row_gap : R.dimen.rr_power_gap));
+        // Tiles, gap and padding round to pixels separately, so a row that fits in dp can come
+        // out a pixel too wide at some densities and wrap. The gap takes what the tiles leave.
+        final Resources res = getResources();
+        final int gap = res.getDimensionPixelSize(R.dimen.rr_power_gap);
+        if (nElementsWrap > 1) {
+            final int inner = res.getDimensionPixelSize(R.dimen.rr_power_panel_width)
+                    - 2 * res.getDimensionPixelSize(R.dimen.rr_power_panel_padding);
+            final int tiles =
+                    nElementsWrap * res.getDimensionPixelSize(R.dimen.rr_power_tile_width);
+            flow.setHorizontalGap(
+                    Math.max(0, Math.min(gap, (inner - tiles) / (nElementsWrap - 1))));
+        } else {
+            flow.setHorizontalGap(gap);
+        }
     }
 
     @Override
@@ -91,9 +114,13 @@ public class GlobalActionsLayoutLite extends GlobalActionsLayout {
     @Override
     protected void removeAllListViews() {
         View flow = findViewById(R.id.list_flow);
+        View hero = findViewById(R.id.rr_power_hero);
         super.removeAllListViews();
 
-        // Add flow element back after clearing the list view
+        // Add the hero card and flow element back after clearing the list view
+        if (hero != null) {
+            super.addToListView(hero, false);
+        }
         super.addToListView(flow, false);
         mLastView = null;
         mCurrentIds.clear();

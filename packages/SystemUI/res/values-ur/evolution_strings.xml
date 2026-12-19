@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="weather_condition_clouds">"ابر آلود"</string>
+    <string name="weather_condition_rain">بارش</string>
+    <string name="weather_condition_clear">صاف آسمان</string>
+    <string name="weather_condition_storm">طوفانی</string>
+    <string name="weather_condition_snow">برفباری</string>
+    <string name="weather_condition_wind">ہوا</string>
+    <string name="weather_condition_mist">دھندلا</string>
+    <string name="quick_settings_preferred_network_label">ترجیحی نیٹ ورک</string>
+    <string name="quick_settings_preferred_network_unsupported">"غیر تعاون یافتہ"</string>
+    <string name="app_volume_panel_title">App والیم</string>
+    <string name="app_volume_panel_subtitle_idle">آڈیو چلانے والی ہر ایپ کا والیوم ایڈجسٹ کریں</string>
+    <string name="app_volume_panel_empty">اس وقت کوئی ایپ آڈیو نہیں چلا رہی</string>
+    <string name="app_volume_panel_percent"><xliff:g id="percent" example="50">%d</xliff:g> فیصد</string>
+</resources>

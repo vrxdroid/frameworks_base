@@ -16,6 +16,7 @@
 
 package com.android.systemui.volume.dialog.sliders.ui
 
+import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
@@ -27,6 +28,7 @@ import androidx.compose.ui.util.fastForEachIndexed
 import com.android.app.tracing.coroutines.launchInTraced
 import com.android.app.tracing.coroutines.launchTraced
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
+import com.android.internal.util.catalyxx.GlassSettings
 import com.android.systemui.res.R
 import com.android.systemui.util.children
 import com.android.systemui.volume.dialog.dagger.scope.VolumeDialogScope
@@ -122,21 +124,34 @@ constructor(
         val layers = (background as LayerDrawable)
         (layers.getDrawable(0) as BackgroundBlurDrawable).setBlurRadius(
             if (supported) {
-                context.resources.getDimensionPixelSize(
-                    R.dimen.volume_dialog_background_surface_blur_radius
+                GlassSettings.scaleBlurRadius(
+                    context.resources.getDimensionPixelSize(
+                        R.dimen.volume_dialog_background_surface_blur_radius
+                    ),
+                    viewModel.blurRadiusScale,
                 )
             } else {
                 0
             }
         )
+        val androidColor = context.getColor(R.color.volume_dialog_view_background_blur)
+        // Catalyxx glass's curved rim, if it's on here. It brings its own color.
+        val glassLook =
+            if (supported) {
+                GlassSettings.look(context, GlassSettings.PLACE_VOLUME, androidColor)
+            } else {
+                null
+            }
+        (layers.getDrawable(0) as BackgroundBlurDrawable).setGlass(glassLook)
         (layers.getDrawable(1) as GradientDrawable).setColor(
-            context.getColor(
-                if (supported) {
-                    R.color.volume_dialog_view_background_blur
-                } else {
-                    R.color.volume_dialog_view_background_blur_fallback
-                }
-            )
+            if (glassLook != null) {
+                Color.TRANSPARENT
+            } else if (supported) {
+                // Catalyxx glass's tint, if it's on here
+                GlassSettings.tintColor(context, GlassSettings.PLACE_VOLUME, androidColor)
+            } else {
+                context.getColor(R.color.volume_dialog_view_background_blur_fallback)
+            }
         )
     }
 

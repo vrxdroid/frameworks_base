@@ -19,8 +19,8 @@ package com.android.systemui.statusbar.policy
 import android.app.admin.DeviceAdminInfo
 import android.content.ComponentName
 import android.graphics.drawable.Drawable
-import com.android.systemui.supervision.data.model.SupervisionModel
 import com.android.internal.net.VpnProfile
+import com.android.systemui.supervision.data.model.SupervisionModel
 import java.io.PrintWriter
 
 /** A fake [SecurityController] to be used in tests. */

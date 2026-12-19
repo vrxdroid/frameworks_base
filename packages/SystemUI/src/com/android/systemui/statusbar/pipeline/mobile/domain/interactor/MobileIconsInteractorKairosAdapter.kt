@@ -65,7 +65,7 @@ constructor(
     private val repo: MobileConnectionsRepository,
     repoK: MobileConnectionsRepositoryKairos,
     kairosNetwork: KairosNetwork,
-    @Application private val scope: CoroutineScope,
+    @Application scope: CoroutineScope,
     context: Context,
     mobileMappingsProxy: MobileMappingsProxy,
     private val userSetupRepo: UserSetupRepository,
@@ -120,21 +120,6 @@ constructor(
                 nameTag("MobileIconsInteractorKairosAdapter.isStackable"),
             )
             .stateIn(scope, SharingStarted.WhileSubscribed(), false)
-
-    override val isRoamingForceHidden: Flow<Boolean> =
-        kairosInteractor.isRoamingForceHidden
-            .toColdConflatedFlow(kairosNetwork)
-            .stateIn(scope, SharingStarted.WhileSubscribed(), false)
-
-    override val isMobileHdForceHidden: Flow<Boolean> =
-        kairosInteractor.isMobileHdForceHidden
-            .toColdConflatedFlow(kairosNetwork)
-            .stateIn(scope, SharingStarted.WhileSubscribed(), true)
-
-    override val isVoWifiForceHidden: Flow<Boolean> =
-        kairosInteractor.isVoWifiForceHidden
-            .toColdConflatedFlow(kairosNetwork)
-            .stateIn(scope, SharingStarted.WhileSubscribed(), true)
 
     override val activeMobileDataSubscriptionId: StateFlow<Int?>
         get() = repo.activeMobileDataSubscriptionId
@@ -263,20 +248,12 @@ constructor(
             override val isSingleCarrier: Flow<Boolean> = latest { isSingleCarrier }
             override val isRoaming: Flow<Boolean> = latest { isRoaming }
             override val isForceHidden: Flow<Boolean> = latest { isForceHidden }
-            override val isRoamingForceHidden: Flow<Boolean> = latest { isRoamingForceHidden }
-            override val isMobileHd: Flow<Boolean> = latest { isMobileHd }
-            override val isMobileHdForceHidden: Flow<Boolean> = latest { isMobileHdForceHidden }
-            override val isVoWifi: Flow<Boolean> = latest { isVoWifi }
-            override val isVoWifiForceHidden: Flow<Boolean> = latest { isVoWifiForceHidden }
             override val isAllowedDuringAirplaneMode: Flow<Boolean> = latest {
                 isAllowedDuringAirplaneMode
             }
             override val carrierNetworkChangeActive: Flow<Boolean> = latest {
                 carrierNetworkChangeActive
             }
-
-            override val shouldShowFourgIcon: StateFlow<Boolean> = latest { shouldShowFourgIcon }
-                .stateIn(scope, SharingStarted.WhileSubscribed(), false)
 
             private fun <T> latest(block: MobileIconInteractor.() -> Flow<T>): Flow<T> =
                 interactorsBySubId.flatMapLatestConflated { it[subId]?.block() ?: emptyFlow() }

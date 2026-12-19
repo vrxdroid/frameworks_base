@@ -19,6 +19,7 @@ package com.android.systemui.statusbar.phone;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.content.BroadcastReceiver;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
@@ -41,6 +42,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StyleRes;
 
+import com.android.internal.util.catalyxx.GlassSettings;
 import com.android.systemui.Dependency;
 import com.android.systemui.animation.DialogTransitionAnimator;
 import com.android.systemui.broadcast.BroadcastDispatcher;
@@ -294,6 +296,16 @@ public class SystemUIDialog extends AlertDialog {
         applyFlags(this);
         WindowManager.LayoutParams attrs = getWindow().getAttributes();
         attrs.setTitle(getClass().getSimpleName());
+        // Liquid Glass: blur what's behind the dialog; window manager drops it while blur is off.
+        // With a curved rim the screen behind stays sharp, for the rim to bend.
+        final ContentResolver resolver = context.getContentResolver();
+        if (GlassSettings.isOn(resolver, GlassSettings.PLACE_DIALOGS)
+                && !GlassSettings.hasRim(resolver, GlassSettings.PLACE_DIALOGS)) {
+            attrs.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+            attrs.setBlurBehindRadius(GlassSettings.scaleBlurRadius(
+                    context.getResources().getDimensionPixelSize(R.dimen.bottomsheet_blur_radius),
+                    GlassSettings.blurScale(resolver, GlassSettings.PLACE_DIALOGS)));
+        }
         getWindow().setAttributes(attrs);
         mLastNightMode = context.getResources().getConfiguration().uiMode
                 & Configuration.UI_MODE_NIGHT_MASK;

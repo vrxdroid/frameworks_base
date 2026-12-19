@@ -1,0 +1,434 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     Copyright (C) 2026 The Resurrected Remix Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Advanced restart panel -->
+    <string name="rr_power_title">Power</string>
+    <string name="rr_power_status">Up %1$s · %2$s battery</string>
+    <string name="rr_power_status_uptime">Up %1$s</string>
+    <string name="rr_power_tile_on">On</string>
+    <string name="rr_power_tile_off">Off</string>
+    <string name="rr_power_back">Back to power menu</string>
+    <string name="rr_shutdown_back_soon">Resurrected Remix will be right back</string>
+    <string name="global_action_restart_title">Restart</string>
+    <string name="global_action_restart_subtitle">Choose how the phone starts up again</string>
+    <string name="global_action_restart_system_summary">Restart Android. Long press for safe mode</string>
+    <string name="global_action_restart_recovery_summary">Install updates, sideload or wipe data</string>
+    <string name="global_action_restart_bootloader_summary">Fastboot, for flashing boot images</string>
+    <string name="global_action_restart_fastboot_summary">Userspace fastboot, for system partitions</string>
+    <string name="global_action_restart_download_summary">Download mode, for the vendor flash tool</string>
+
+    <!-- Alert slider extras -->
+    <string name="volume_ringer_priority_only">Priority</string>
+    <string name="volume_ringer_alarms_only">Alarms</string>
+    <string name="volume_ringer_dnd">DnD</string>
+    <string name="tristate_flashlight_on">Torch on</string>
+    <string name="tristate_flashlight_off">Torch off</string>
+    <string name="tristate_flashlight_blink">Torch blink</string>
+    <string name="tristate_brightness_bright">Max-brightness</string>
+    <string name="tristate_brightness_dark">Min-brightness</string>
+    <string name="tristate_brightness_auto">Auto-brightness</string>
+    <string name="tristate_rotation_auto">Auto-rotate</string>
+    <string name="tristate_rotation_0">Portrait</string>
+    <string name="tristate_rotation_90">Landscape (90°)</string>
+    <string name="tristate_rotation_270">Landscape (270°)</string>
+    <string name="tristate_app_launch">Launching app</string>
+
+    <!-- Face unlock -->
+    <string name="face_unlock_recognizing">Recognizing face...</string>
+
+    <!-- Screen-on time since the last full charge; %1$s is a duration like "5 hr 12 min". -->
+    <string name="screen_on_time_label">SOT <xliff:g id="duration" example="5 hr 12 min">%1$s</xliff:g></string>
+
+    <!-- Fingerprint quick launch shortcut names -->
+    <string name="quick_launch_camera">Camera</string>
+    <string name="quick_launch_video">Video</string>
+    <string name="quick_launch_flashlight">Flashlight</string>
+    <string name="quick_launch_qr">Scan QR</string>
+    <string name="quick_launch_timer">Timer</string>
+
+    <string name="rr_shortcut_calculator">Calculator</string>
+    <string name="rr_shortcut_timer">Timer</string>
+    <string name="rr_shortcut_recorder">Sound recorder</string>
+    <string name="rr_shortcut_note">New note</string>
+
+    <!-- Now Bar -->
+    <string name="now_bar_charging">Charging \u00b7 <xliff:g id="level" example="74">%1$d</xliff:g>%%</string>
+    <string name="now_bar_full_in">Full in <xliff:g id="duration" example="22 min">%1$s</xliff:g></string>
+    <string name="now_bar_charged">Charged</string>
+    <string name="now_bar_until">Until <xliff:g id="time" example="7:00 AM">%1$s</xliff:g></string>
+    <string name="now_bar_battery_charging">Charging</string>
+    <string name="now_bar_full_at">Full at <xliff:g id="time" example="6:05 PM">%1$s</xliff:g></string>
+    <string name="now_bar_flashlight_on">Flashlight on</string>
+    <string name="now_bar_buds">Earbuds</string>
+    <string name="rr_charging_anim_normal">Charging</string>
+    <string name="rr_charging_anim_fast">Fast charging</string>
+    <string name="rr_charging_anim_super">Super fast charging</string>
+    <string name="rr_charging_anim_watts"><xliff:g id="state" example="Fast charging">%1$s</xliff:g> \u00b7 <xliff:g id="watts" example="33">%2$d</xliff:g> W</string>
+    <!-- Earbud batteries: left, right and case [CHAR LIMIT=12] -->
+    <string name="now_bar_buds_left">L <xliff:g id="level" example="82">%1$d</xliff:g></string>
+    <string name="now_bar_buds_right">R <xliff:g id="level" example="79">%1$d</xliff:g></string>
+    <string name="now_bar_buds_case">Case <xliff:g id="level" example="61">%1$d</xliff:g></string>
+    <string name="now_bar_buds_level"><xliff:g id="level" example="82">%1$d</xliff:g>%%</string>
+    <string name="now_bar_turn_off">Turn off</string>
+    <string name="now_bar_play">Play</string>
+    <string name="now_bar_pause">Pause</string>
+    <string name="now_bar_previous">Previous</string>
+    <string name="now_bar_next">Next</string>
+    <string name="now_bar_hide">Hide until it ends</string>
+    <string name="now_bar_settings">Now Bar settings</string>
+    <string name="now_bar_pin">Pin to always-on display</string>
+    <!-- Lock Stage complications -->
+    <string name="stage_battery_description">Battery <xliff:g id="percent" example="74">%1$d</xliff:g> percent</string>
+    <string name="stage_alarm_description">Next alarm <xliff:g id="time" example="Tue 6:30">%1$s</xliff:g></string>
+    <!-- Flatline clock face readout -->
+    <string name="flatline_idle">RESURRECTED REMIX</string>
+    <string name="flatline_playing">NOW PLAYING</string>
+    <string name="flatline_call">INCOMING CALL</string>
+    <string name="flatline_preview">NIGHTCALL · KAVINSKY</string>
+    <string name="flatline_vitals">Vitals</string>
+    <!-- The temperature spelled out on the Text clock face, like "Sixty-One degrees". -->
+    <string name="weather_temp_in_words"><xliff:g id="temperature" example="Sixty-One">%1$s</xliff:g> degrees</string>
+    <string name="flatline_vitals_preview">74% · Alarm 6:30</string>
+    <!-- Next alarm in the Vitals readout. [CHAR LIMIT=20] -->
+    <string name="flatline_alarm">Alarm <xliff:g id="time" example="6:30">%1$s</xliff:g></string>
+    <string name="clock_info_countdown"><xliff:g id="label" example="Vacation">%1$s</xliff:g> · <xliff:g id="days" example="12 days left">%2$s</xliff:g></string>
+    <string name="clock_info_today">Today</string>
+    <plurals name="clock_info_days_left">
+        <item quantity="one"><xliff:g id="days" example="1">%1$d</xliff:g> day left</item>
+        <item quantity="other"><xliff:g id="days" example="12">%1$d</xliff:g> days left</item>
+    </plurals>
+    <plurals name="clock_info_days_ago">
+        <item quantity="one"><xliff:g id="days" example="1">%1$d</xliff:g> day ago</item>
+        <item quantity="other"><xliff:g id="days" example="3">%1$d</xliff:g> days ago</item>
+    </plurals>
+    <string name="now_bar_unpin">Unpin from always-on display</string>
+    <string name="now_bar_open">Open</string>
+    <string name="now_bar_output">Output</string>
+    <string name="now_bar_close">Close</string>
+    <string name="now_bar_minutes_left"><xliff:g id="minutes" example="4">%1$d</xliff:g> min left</string>
+    <string name="now_bar_minutes"><xliff:g id="minutes" example="12">%1$d</xliff:g> min</string>
+    <string name="now_bar_versus"><xliff:g id="team" example="Lakers">%1$s</xliff:g> vs <xliff:g id="team" example="Celtics">%2$s</xliff:g></string>
+    <string name="now_bar_goal">Goal</string>
+    <string name="now_bar_full_time">Full time</string>
+    <string name="now_bar_final">Final</string>
+    <string name="now_bar_wins"><xliff:g id="team" example="MEX">%1$s</xliff:g> wins</string>
+    <string name="now_bar_draw">Draw</string>
+    <string name="now_bar_scores_channel">Live scores</string>
+    <string name="now_bar_scores_source" translatable="false">Google</string>
+    <string name="now_bar_touchdown">Touchdown</string>
+    <string name="now_bar_field_goal">Field goal</string>
+    <plurals name="now_bar_runs">
+        <item quantity="one">Run</item>
+        <item quantity="other"><xliff:g id="runs" example="2">%1$d</xliff:g> runs</item>
+    </plurals>
+
+    <!-- Charge report -->
+    <string name="charge_report_channel">Charge reports</string>
+    <string name="charge_report_title">Charge report</string>
+    <string name="charge_report_summary">+<xliff:g id="added" example="62">%1$d</xliff:g>%% in <xliff:g id="time" example="31 min">%2$s</xliff:g> \u00b7 peak <xliff:g id="watts" example="55.0">%3$s</xliff:g> W \u00b7 max <xliff:g id="temp" example="38">%4$s</xliff:g> \u00b0C</string>
+    <string name="charge_report_details"><xliff:g id="charger" example="Wired">%1$s</xliff:g> \u00b7 <xliff:g id="from" example="12">%2$d</xliff:g>%% to <xliff:g id="to" example="74">%3$d</xliff:g>%% \u00b7 average <xliff:g id="watts" example="41.3">%4$s</xliff:g> W</string>
+    <string name="charge_report_wired">Wired</string>
+    <string name="charge_report_wireless">Wireless</string>
+    <string name="charge_report_usb">USB</string>
+    <string name="charge_report_dock">Dock</string>
+
+    <!-- USB Mode Picker -->
+    <string name="usb_mode_picker_title">Select USB mode</string>
+    <string name="usb_mode_file_transfer">File transfer</string>
+    <string name="usb_mode_tethering">USB tethering</string>
+    <string name="usb_mode_midi">MIDI</string>
+    <string name="usb_mode_photo_transfer">Photo &amp; video transfer</string>
+    <string name="usb_mode_webcam">USB Webcam</string>
+    <string name="usb_mode_charging_only">Charging only</string>
+    <string name="usb_charging_status">USB charging is on</string>
+
+    <!-- USB mode island -->
+    <string name="usb_island_title">USB connected</string>
+    <string name="usb_island_settings">USB settings</string>
+    <string name="usb_island_dismiss">Dismiss</string>
+    <string name="usb_mode_short_files">Files</string>
+    <string name="usb_mode_short_tethering">Tethering</string>
+    <string name="usb_mode_short_photos">Photos</string>
+    <string name="usb_mode_short_webcam">Webcam</string>
+    <string name="usb_mode_short_charge">Charge</string>
+
+    <!-- Indication on the keyguard that is shown when the device is charging with a dash charger. Should match keyguard_plugged_in_dash_charging [CHAR LIMIT=40]-->
+    <string name="keyguard_indication_dash_charging_time"><xliff:g id="percentage">%2$s</xliff:g> • Dash Charging (<xliff:g id="charging_time_left" example="4 hours and 2 minutes">%1$s</xliff:g> until full)</string>
+    <string name="keyguard_plugged_in_dash_charging"><xliff:g id="percentage">%s</xliff:g> • Dash Charging</string>
+
+    <!-- Indication on the keyguard that is shown when the device is charging with a warp charger. Should match keyguard_plugged_in_warp_charging [CHAR LIMIT=40]-->
+    <string name="keyguard_indication_warp_charging_time"><xliff:g id="percentage">%2$s</xliff:g> • Warp Charging (<xliff:g id="charging_time_left" example="4 hours and 2 minutes">%1$s</xliff:g> until full)</string>
+    <string name="keyguard_plugged_in_warp_charging"><xliff:g id="percentage">%s</xliff:g> • Warp Charging</string>
+
+    <!-- Indication on the keyguard that is shown when the device is charging with a VOOC charger. Should match keyguard_plugged_in_vooc_charging [CHAR LIMIT=40]-->
+    <string name="keyguard_indication_vooc_charging_time"><xliff:g id="percentage">%2$s</xliff:g> • VOOC Charging (<xliff:g id="charging_time_left" example="4 hours and 2 minutes">%1$s</xliff:g> until full)</string>
+    <string name="keyguard_plugged_in_vooc_charging"><xliff:g id="percentage">%s</xliff:g> • VOOC Charging</string>
+
+    <!-- Indication on the keyguard that is shown when the device is charging with a turbo power charger. Should match keyguard_plugged_in_turbo_charging [CHAR LIMIT=40]-->
+    <string name="keyguard_indication_turbo_power_time"><xliff:g id="percentage">%2$s</xliff:g> • Turbo Charging (<xliff:g id="charging_time_left" example="4 hours and 2 minutes">%1$s</xliff:g> until full)</string>
+    <string name="keyguard_plugged_in_turbo_charging"><xliff:g id="percentage">%s</xliff:g> • Turbo Charging</string>
+
+    <!-- ColorOS ChargeLevelAndLogoView tips_text: shown above the battery number
+         while DeviceSettings is capping SuperVOOC/VOOC current. Hidden at 100%
+         and on USB/AC. [CHAR LIMIT=40] -->
+    <string name="charging_vfx_long_press_to_speed">Touch and hold to boost speed</string>
+    <!-- DeviceSettings night-mode cap: replaces SUPERVOOC wordmark and watt pill. [CHAR LIMIT=20] -->
+    <string name="charging_vfx_night_mode">Night mode</string>
+    <!-- Bolt + source row when the adapter is not VOOC/SuperVOOC. [CHAR LIMIT=12] -->
+    <string name="charging_vfx_source_usb">USB</string>
+    <string name="charging_vfx_source_vooc">VOOC</string>
+    <string name="charging_vfx_source_wireless">Wireless</string>
+    <string name="charging_vfx_source_dock">Dock</string>
+    <string name="charging_vfx_source_pps">PPS</string>
+    <!-- Under the SUPERVOOC row: health HAL time to full. [CHAR LIMIT=24] -->
+    <string name="charging_vfx_time_to_full">Full in <xliff:g id="time" example="25 min">%s</xliff:g></string>
+    <string name="qs_media_tile_label">Media</string>
+    <string name="qs_media_tile_idle">Nothing playing</string>
+    <string name="qs_volume_tile_label">Volume</string>
+    <string name="qs_volume_tile_muted">Muted</string>
+    <string name="qs_brightness_tile_label">Brightness</string>
+    <string name="qs_brightness_tile_auto">Auto</string>
+    <string name="qs_brightness_tile_manual">Manual</string>
+    <string name="qs_sound_tile_label">Sound mode</string>
+    <string name="qs_sound_tile_ring">Ring</string>
+    <string name="qs_sound_tile_vibrate">Vibrate</string>
+    <string name="qs_sound_tile_silent">Silent</string>
+    <string name="qs_network_tile_label">Network</string>
+    <string name="qs_focus_tile_label">Focus</string>
+    <string name="qs_workbench_tile_label">Workbench</string>
+    <string name="qs_usb_tile_label">USB access</string>
+    <string name="qs_usb_tile_always">Always</string>
+    <string name="qs_usb_tile_unlocked">When unlocked</string>
+    <string name="qs_usb_tile_blocked">Blocked</string>
+    <string name="qs_bypass_charge_label">Bypass charging</string>
+    <string name="qs_bypass_charge_active">Active</string>
+    <string name="qs_bypass_charge_armed">At <xliff:g id="level" example="80">%1$d</xliff:g>%%</string>
+    <string name="qs_bypass_charge_limit">Limit <xliff:g id="level" example="80">%1$d</xliff:g>%%</string>
+    <string name="qs_bypass_charge_off">Off</string>
+    <string name="qs_custom_volume_half">Half</string>
+    <string name="qs_custom_volume_slider">Slider</string>
+    <string name="qs_custom_volume_fill">Fill</string>
+    <string name="qs_custom_volume_stack">Stack</string>
+    <string name="qs_custom_volume_sound">Sound</string>
+    <string name="qs_custom_volume_ring">Ring</string>
+    <string name="qs_custom_volume_alarm">Alarm</string>
+    <string name="qs_custom_volume_call">Call</string>
+    <string name="qs_custom_volume_show_all">Name and percent</string>
+    <string name="qs_custom_volume_show_percent">Percent</string>
+    <string name="qs_custom_volume_show_icon">Icon only</string>
+    <string name="qs_custom_volume_tap">Tap the icon</string>
+    <string name="qs_custom_volume_mute">Mute</string>
+    <string name="qs_custom_volume_panel">Volume panel</string>
+    <string name="qs_custom_volume_ticks">Ticks while dragging</string>
+    <string name="qs_custom_volume_on">On</string>
+
+    <!-- QS customizer, at the bottom of QS edit mode -->
+    <string name="qs_custom_accent">Accent</string>
+    <string name="qs_custom_add_tile">Add a tile</string>
+    <string name="qs_custom_all_added">Every tile is on the panel</string>
+    <string name="qs_custom_all_icons">All icons</string>
+    <string name="qs_custom_all_long">All long</string>
+    <string name="qs_custom_auto">Auto</string>
+    <string name="qs_custom_backing">Icon backing</string>
+    <string name="qs_custom_blob">Blob</string>
+    <string name="qs_custom_circle">Circle</string>
+    <string name="qs_custom_code_applied">Theme applied</string>
+    <string name="qs_custom_code_bad">No theme code to paste</string>
+    <string name="qs_custom_code_copied">Theme code copied</string>
+    <string name="qs_custom_color_amber">Amber</string>
+    <string name="qs_custom_color_blue">Blue</string>
+    <string name="qs_custom_color_green">Green</string>
+    <string name="qs_custom_color_rose">Rose</string>
+    <string name="qs_custom_color_teal">Teal</string>
+    <string name="qs_custom_color_violet">Violet</string>
+    <string name="qs_custom_color_white">White</string>
+    <string name="qs_custom_columns">Columns</string>
+    <string name="qs_custom_copy_code">Copy code</string>
+    <string name="qs_custom_corner_round">Round</string>
+    <string name="qs_custom_corner_sharp">Sharp</string>
+    <string name="qs_custom_corner_smooth">Smooth</string>
+    <string name="qs_custom_corner_style">Corner style</string>
+    <string name="qs_custom_corners">Corners</string>
+    <string name="qs_custom_default">Default</string>
+    <string name="qs_custom_depth">Depth</string>
+    <string name="qs_custom_depth_flat">Flat</string>
+    <string name="qs_custom_depth_raised">Raised</string>
+    <string name="qs_custom_drop_remove">Drop here to remove</string>
+    <string name="qs_custom_done">Done</string>
+    <string name="qs_custom_fill_clear">Clear</string>
+    <string name="qs_custom_fill_dark">Dark</string>
+    <string name="qs_custom_fill_gradient">Gradient</string>
+    <string name="qs_custom_fill_icon">Icon only</string>
+    <string name="qs_custom_fill_outline">Outline</string>
+    <string name="qs_custom_fill_solid">Solid</string>
+    <string name="qs_custom_fill_surface">Surface</string>
+    <string name="qs_custom_fill_tint">Tint</string>
+    <string name="qs_custom_font">Text</string>
+    <string name="qs_custom_font_caps">Caps</string>
+    <string name="qs_custom_font_mono">Mono</string>
+    <string name="qs_custom_font_sans">Sans</string>
+    <string name="qs_custom_free_placement">Free placement</string>
+    <string name="qs_custom_glow">Glow when on</string>
+    <string name="qs_custom_group_apps">App shortcuts</string>
+    <string name="qs_custom_group_connection">Connection status</string>
+    <string name="qs_custom_group_display">Display &amp; brightness</string>
+    <string name="qs_custom_group_modules">Modules</string>
+    <string name="qs_custom_group_permissions">Permissions</string>
+    <string name="qs_custom_group_tools">Tools</string>
+    <string name="qs_custom_hide">Hide</string>
+    <string name="qs_custom_hint">Tap a tile for its options · Hold to move · Drag the corner to resize</string>
+    <string name="qs_custom_icon_size">Icon size</string>
+    <string name="qs_custom_label">Label</string>
+    <string name="qs_custom_label_inside">Inside</string>
+    <string name="qs_custom_label_under">Under</string>
+    <string name="qs_custom_look">Look</string>
+    <string name="qs_custom_media_art">Artwork</string>
+    <string name="qs_custom_media_blocks">Blocks</string>
+    <string name="qs_custom_media_buttons">Buttons</string>
+    <string name="qs_custom_media_cover">Cover</string>
+    <string name="qs_custom_media_full">Full</string>
+    <string name="qs_custom_media_glow">Glow</string>
+    <string name="qs_custom_media_line">Line</string>
+    <string name="qs_custom_media_look">Look</string>
+    <string name="qs_custom_media_place">Where</string>
+    <string name="qs_custom_media_place_above">Above the tiles</string>
+    <string name="qs_custom_media_place_below">Below the tiles</string>
+    <string name="qs_custom_media_place_grid">With the tiles</string>
+    <string name="qs_custom_media_play">Play only</string>
+    <string name="qs_custom_media_progress">Progress</string>
+    <string name="qs_custom_media_small">Small</string>
+    <string name="qs_custom_media_square">Square</string>
+    <string name="qs_custom_media_tall">Tall</string>
+    <string name="qs_custom_media_trio">Previous, play, next</string>
+    <string name="qs_custom_media_wave">Wave</string>
+    <string name="qs_custom_media_wide">Wide</string>
+    <string name="qs_custom_mix_footer">Footer buttons</string>
+    <string name="qs_custom_mix_media">Media player</string>
+    <string name="qs_custom_mix_paint">Tile colors</string>
+    <string name="qs_custom_mix_shape">Tile shape</string>
+    <string name="qs_custom_mix_slider">Slider</string>
+    <string name="qs_custom_mixed">Mixed</string>
+    <string name="qs_custom_my_theme_name">My theme %1$d</string>
+    <string name="qs_custom_my_themes">My themes (hold to delete)</string>
+    <string name="qs_custom_network_chip"><xliff:g id="place" example="1">%1$d</xliff:g> · <xliff:g id="tile" example="Wi-Fi">%2$s</xliff:g></string>
+    <string name="qs_custom_network_chips">Toggles, in the order you tap them</string>
+    <string name="qs_custom_none">None</string>
+    <string name="qs_custom_off">Off</string>
+    <string name="qs_custom_off_fill">Off tiles</string>
+    <string name="qs_custom_on_fill">On tiles</string>
+    <string name="qs_custom_paste_code">Paste code</string>
+    <string name="qs_custom_pill">Pill</string>
+    <string name="qs_custom_preset_origin">Origin</string>
+    <string name="qs_custom_presets">Presets</string>
+    <string name="qs_custom_reset">Reset this theme</string>
+    <string name="qs_custom_reset_tiles">Reset tiles</string>
+    <string name="qs_custom_resize">Resize</string>
+    <string name="qs_custom_rounded">Rounded</string>
+    <string name="qs_custom_rows">Rows on a page</string>
+    <string name="qs_custom_same_as_panel">Same as panel</string>
+    <string name="qs_custom_save">Save as my theme</string>
+    <string name="qs_custom_scroll">Scroll instead of pages</string>
+    <string name="qs_custom_search">Search tiles</string>
+    <string name="qs_custom_search_clear">Clear search</string>
+    <string name="qs_custom_search_none">No tiles match</string>
+    <string name="qs_custom_second_line">Second line</string>
+    <string name="qs_custom_show">Show</string>
+    <string name="qs_custom_size">Size</string>
+    <string name="qs_custom_sizes">Tile sizes</string>
+    <string name="qs_custom_slider_by_player">By the player</string>
+    <string name="qs_custom_slider_look">Look</string>
+    <string name="qs_custom_slider_place">Where</string>
+    <string name="qs_custom_slider_top">Top</string>
+    <string name="qs_custom_slider_under">Under tiles</string>
+    <string name="qs_custom_spacing">Spacing</string>
+    <string name="qs_custom_start_from">Start from</string>
+    <string name="qs_custom_tab_add">Add</string>
+    <string name="qs_custom_tab_color">Color</string>
+    <string name="qs_custom_tab_layout">Layout</string>
+    <string name="qs_custom_tab_mix">Mix</string>
+    <string name="qs_custom_tab_slider">Sliders</string>
+    <string name="qs_custom_sliders_layout">Layout</string>
+    <string name="qs_custom_sliders_pair">A · Side pair</string>
+    <string name="qs_custom_sliders_split">B · Split row</string>
+    <string name="qs_custom_sliders_rails">C · Rails</string>
+    <string name="qs_custom_sliders_corner">D · Corner</string>
+    <string name="qs_custom_sliders_percent">Percent</string>
+    <string name="qs_custom_sliders_always">Always</string>
+    <string name="qs_custom_sliders_dragging">While dragging</string>
+    <string name="qs_custom_sliders_sound">Sound mode switch</string>
+    <string name="qs_custom_sliders_bar">Brightness bar</string>
+    <string name="qs_custom_slider_follow">Follow theme</string>
+    <string name="qs_custom_slider_solid">Solid</string>
+    <string name="qs_custom_slider_knob">Knob</string>
+    <string name="qs_custom_slider_liquid">Liquid</string>
+    <string name="qs_custom_tab_theme">Theme</string>
+    <string name="qs_custom_tab_tiles">Tiles</string>
+    <string name="qs_custom_theme">Theme</string>
+    <string name="qs_custom_theme_bento">Bento</string>
+    <string name="qs_custom_theme_blueprint">Blueprint</string>
+    <string name="qs_custom_theme_cards">Cards</string>
+    <string name="qs_custom_theme_circles">Circles</string>
+    <string name="qs_custom_theme_classic">Classic</string>
+    <string name="qs_custom_theme_compact">Compact</string>
+    <string name="qs_custom_theme_duo">Duo</string>
+    <string name="qs_custom_theme_glass">Glass</string>
+    <string name="qs_custom_theme_neon">Neon</string>
+    <string name="qs_custom_theme_origin">Origin</string>
+    <string name="qs_custom_theme_remix">Remix</string>
+    <string name="qs_custom_theme_shapes">Shapes</string>
+    <string name="qs_custom_theme_soft">Soft</string>
+    <string name="qs_custom_theme_stock">Stock</string>
+    <string name="qs_custom_tile_color">Color when on</string>
+    <string name="qs_custom_tile_height">Height</string>
+    <string name="qs_custom_tile_height_dp">Tile height</string>
+    <string name="qs_custom_tile_icon">Icon</string>
+    <string name="qs_custom_tile_width">Width</string>
+    <string name="qs_custom_title">Customize</string>
+    <!-- Quick settings Look tile -->
+    <string name="qs_look_label">Look</string>
+    <string name="qs_look_none">Tap for the next Look</string>
+    <!-- Screenshot -->
+    <string name="quick_settings_screenshot_label">Screenshot</string>
+    <!-- RR Island: what TalkBack offers on the pill and the bubble -->
+    <string name="rr_island_details">Show details</string>
+    <string name="rr_island_open">Open app</string>
+    <string name="rr_island_hide">Dismiss</string>
+    <string name="rr_island_swap">Swap with the island</string>
+    <string name="rr_island_minimize">Minimize</string>
+    <string name="rr_island_expand">Expand</string>
+    <!-- RR Island's cards: how many messages are new, the reply box's hint when the app gives none -->
+    <string name="rr_island_new"><xliff:g id="count" example="2">%1$d</xliff:g> new</string>
+    <string name="rr_island_reply">Reply</string>
+    <!-- RR Island's flashlight card, under the strength -->
+    <string name="rr_island_torch_hint">Drag to set the strength</string>
+    <!-- RR Island's music card: where the seek bar is, for TalkBack -->
+    <string name="rr_island_position"><xliff:g id="elapsed" example="1:12">%1$s</xliff:g> of <xliff:g id="total" example="4:18">%2$s</xliff:g></string>
+    <!-- RR Island: the alert slider set to silent -->
+    <string name="rr_island_silent">Silent</string>
+    <!-- Workbench: a small window, named by its app and its place in the strip -->
+    <string name="rr_workbench_app">App</string>
+    <string name="rr_workbench_window"><xliff:g id="app" example="Photos">%1$s</xliff:g>, small window <xliff:g id="slot" example="1">%2$d</xliff:g></string>
+    <string name="rr_workbench_swap">Swap</string>
+    <string name="rr_workbench_remove">Remove</string>
+    <string name="rr_workbench_pin">Pin</string>
+    <string name="rr_workbench_unpin">Unpin</string>
+    <string name="rr_workbench_close">Close</string>
+    <string name="rr_workbench_add">Add an app</string>
+    <string name="rr_workbench_strip_top">Move the strip to the top</string>
+    <string name="rr_workbench_strip_left">Move the strip to the left</string>
+    <string name="rr_workbench_exit">Close the workbench</string>
+</resources>

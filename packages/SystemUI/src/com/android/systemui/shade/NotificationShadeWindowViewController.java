@@ -19,6 +19,7 @@ package com.android.systemui.shade;
 import static com.android.systemui.keyguard.shared.model.KeyguardState.DREAMING;
 import static com.android.systemui.keyguard.shared.model.KeyguardState.LOCKSCREEN;
 import static com.android.systemui.statusbar.StatusBarState.KEYGUARD;
+
 import static com.android.systemui.util.kotlin.JavaAdapterKt.collectFlow;
 import static com.android.systemui.util.kotlin.JavaAdapterKt.combineFlows;
 
@@ -182,6 +183,7 @@ public class NotificationShadeWindowViewController implements Dumpable {
     private final SystemClock mClock;
 
     private GestureDetector mQQSGestureHandler;
+    /** Watches lock screen touches for a sideways fling between Lock Stage pages; consumes none. */
     private final QQSGestureListener mQQSGestureListener;
 
     @Inject
@@ -404,6 +406,7 @@ public class NotificationShadeWindowViewController implements Dumpable {
                 boolean isUp = ev.getActionMasked() == MotionEvent.ACTION_UP;
                 boolean isCancel = ev.getActionMasked() == MotionEvent.ACTION_CANCEL;
 
+
                 boolean expandingBelowNotch = mExpandingBelowNotch;
                 if (isUp || isCancel) {
                     mExpandingBelowNotch = false;
@@ -450,10 +453,11 @@ public class NotificationShadeWindowViewController implements Dumpable {
 
                 mFalsingCollector.onTouchEvent(ev);
                 mQQSGestureHandler.onTouchEvent(ev);
-                if (!SceneContainerFlag.isEnabled()
-                        && mStatusBarStateController.isDozing()) {
+                // Pass touch events to the pulsing gesture listener only if it's dozing,
+                // otherwise lockscreen DT2S and AOD DT2W will conflict.
+                if (!SceneContainerFlag.isEnabled() && mStatusBarStateController.isDozing()) {
                     mPulsingWakeupGestureHandler.onTouchEvent(ev);
-                 }
+                }
 
                 if (!SceneContainerFlag.isEnabled()
                         // External touches are never intended to go the hub, only for opening the

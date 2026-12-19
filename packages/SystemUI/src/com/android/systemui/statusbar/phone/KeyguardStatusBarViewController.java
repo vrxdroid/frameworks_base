@@ -31,6 +31,7 @@ import android.hardware.biometrics.BiometricSourceType;
 import android.os.UserHandle;
 import android.os.UserManager;
 import android.provider.Settings;
+import android.util.ArraySet;
 import android.util.MathUtils;
 import android.view.DisplayCutout;
 import android.view.View;
@@ -65,6 +66,8 @@ import com.android.systemui.keyguard.ui.viewmodel.OccludedToLockscreenTransition
 import com.android.systemui.log.core.LogLevel;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.res.R;
+import com.android.systemui.rr.statusbar.DualRowOptions;
+import com.android.systemui.rr.statusbar.NetworkIconContainer;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.shade.ShadeDisplayAware;
 import com.android.systemui.shade.ShadeViewStateProvider;
@@ -86,11 +89,13 @@ import com.android.systemui.statusbar.phone.ui.StatusBarIconController;
 import com.android.systemui.statusbar.phone.ui.TintedIconManager;
 import com.android.systemui.statusbar.pipeline.battery.ui.binder.UnifiedBatteryViewBinder;
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel;
+import com.android.systemui.statusbar.pipeline.shared.ui.view.StatusBarIconColor;
 import com.android.systemui.statusbar.pipeline.shared.ui.view.SystemStatusIconsLayoutHelper;
 import com.android.systemui.statusbar.policy.ConfigurationController;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.statusbar.policy.UserInfoController;
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose;
+import com.android.systemui.tuner.TunerService;
 import com.android.systemui.user.ui.viewmodel.StatusBarUserChipViewModel;
 import com.android.systemui.util.ViewController;
 import com.android.systemui.util.settings.SecureSettings;
@@ -110,7 +115,16 @@ import java.util.function.Consumer;
 import javax.inject.Inject;
 
 /** View Controller for {@link com.android.systemui.statusbar.phone.KeyguardStatusBarView}. */
-public class KeyguardStatusBarViewController extends ViewController<KeyguardStatusBarView> {
+public class KeyguardStatusBarViewController extends ViewController<KeyguardStatusBarView>
+        implements TunerService.Tunable {
+
+    private static final String STATUSBAR_EXTRA_PADDING_START =
+            "system:" + Settings.System.STATUSBAR_EXTRA_PADDING_START;
+    private static final String STATUSBAR_EXTRA_PADDING_TOP =
+            "system:" + Settings.System.STATUSBAR_EXTRA_PADDING_TOP;
+    private static final String STATUSBAR_EXTRA_PADDING_END =
+            "system:" + Settings.System.STATUSBAR_EXTRA_PADDING_END;
+
     private static final String TAG = "KeyguardStatusBarViewController";
     private static final AnimationProperties KEYGUARD_HUN_PROPERTIES =
             new AnimationProperties().setDuration(StackStateAnimator.ANIMATION_DURATION_STANDARD);
@@ -158,6 +172,8 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     private final OccludedToLockscreenTransitionViewModel mOccludedToLockscreenTransitionViewModel;
     private final DreamViewModel mDreamViewModel;
     private final KeyguardInteractor mKeyguardInteractor;
+    private final TunerService mTunerService;
+    private final DualRowOptions mDualRows = new DualRowOptions();
 
     @Nullable private ComposeView mBatteryComposeView;
     private ViewGroup mSystemIconsContainer;
@@ -305,6 +321,8 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     private final int mNotificationsHeaderCollideDistance;
 
     private TintedIconManager mTintedIconManager;
+    private NetworkIconContainer mNetworkIcons;
+    private final Runnable mIconColorListener = this::onThemeChanged;
 
     private float mKeyguardStatusBarAnimateAlpha = 1f;
     /**
@@ -377,7 +395,9 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
             GoneToGlanceableHubTransitionViewModel goneToGlanceableHubTransitionViewModel,
             OccludedToLockscreenTransitionViewModel occludedToLockscreenTransitionViewModel,
             DreamViewModel dreamViewModel,
-            KeyguardInteractor keyguardInteractor) {
+            KeyguardInteractor keyguardInteractor,
+            TunerService tunerService
+    ) {
         super(view);
         mCoroutineDispatcher = dispatcher;
         mContext = context;
@@ -408,6 +428,7 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         mOccludedToLockscreenTransitionViewModel = occludedToLockscreenTransitionViewModel;
         mDreamViewModel = dreamViewModel;
         mKeyguardInteractor = keyguardInteractor;
+        mTunerService = tunerService;
 
         mFirstBypassAttempt = mKeyguardBypassController.getBypassEnabled();
         if (!SceneContainerFlag.isEnabled()) {
@@ -487,6 +508,16 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
                 mStatusBarIconController.addIconGroup(mTintedIconManager);
             }
         }
+        if (mNetworkIcons == null) {
+            final NetworkIconContainer network = mView.findViewById(R.id.statusIconsNetwork);
+            mNetworkIcons = network;
+            network.bind(mView.findViewById(R.id.statusIcons), mStatusBarIconController, () -> {
+                final TintedIconManager manager =
+                        mTintedIconManagerFactory.create(network, StatusBarLocation.KEYGUARD);
+                mView.onThemeChanged(manager);
+                return manager;
+            });
+        }
 
         mSystemIconsContainer = mView.findViewById(R.id.system_icons);
         StatusOverlayHoverListener hoverListener = mStatusOverlayHoverListenerFactory
@@ -499,7 +530,13 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
                 false,
                 mVolumeSettingObserver,
                 UserHandle.USER_ALL);
+        mTunerService.addTunable(this, STATUSBAR_EXTRA_PADDING_START);
+        mTunerService.addTunable(this, STATUSBAR_EXTRA_PADDING_TOP);
+        mTunerService.addTunable(this, STATUSBAR_EXTRA_PADDING_END);
+        mTunerService.addTunable(this, DualRowOptions.KEYS);
         updateUserSwitcher();
+        StatusBarIconColor.init(mContext);
+        StatusBarIconColor.addListener(mIconColorListener);
         onThemeChanged();
         if (!Flags.glanceableHubV2()) {
             collectFlow(mView, mCommunalSceneInteractor.isCommunalVisible(), mCommunalConsumer,
@@ -527,6 +564,11 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
             AlphaOptimizedLinearLayout systemIcons =
                     mSystemIconsContainer.findViewById(R.id.statusIcons);
             SystemStatusIconsLayoutHelper.configurePaddingForNewStatusBarIcons(systemIcons);
+            SystemStatusIconsLayoutHelper.configurePaddingForNewStatusBarIcons(mNetworkIcons);
+            mSecureSettings.registerContentObserverForUserSync(
+                    StatusBarIconController.ICON_HIDE_LIST,
+                    false, mIconHideListObserver, UserHandle.USER_ALL);
+            mIconHideListObserver.onChange(false, null);
         }
     }
 
@@ -535,7 +577,8 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         UnifiedBatteryViewBinder.bind(
                 batteryComposeView,
                 mBatteryViewModel,
-                DarkIconInteractor.toIsAreaDark(mView.darkChangeFlow()));
+                DarkIconInteractor.toIsAreaDark(mView.darkChangeFlow()),
+                StatusBarIconColor.LOCK_SCREEN);
 
         return batteryComposeView;
     }
@@ -551,6 +594,7 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         mStatusBarStateController.removeCallback(mStatusBarStateListener);
         mKeyguardUpdateMonitor.removeCallback(mKeyguardUpdateMonitorCallback);
         mDisableStateTracker.stopTracking(mCommandQueue);
+        mSecureSettings.unregisterContentObserverSync(mIconHideListObserver);
         mSecureSettings.unregisterContentObserverAsync(mVolumeSettingObserver);
         if (mTintedIconManager != null) {
             mStatusBarIconController.removeIconGroup(mTintedIconManager);
@@ -561,11 +605,35 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
                 mSystemIconsContainer.removeView(mBatteryComposeView);
             }
         }
+        mTunerService.removeTunable(this);
+        StatusBarIconColor.removeListener(mIconColorListener);
+    }
+
+    @Override
+    public void onTuningChanged(String key, String newValue) {
+        if (mDualRows.set(key, newValue)) {
+            mView.setDualRows(mDualRows);
+            return;
+        }
+        switch (key) {
+            case STATUSBAR_EXTRA_PADDING_START:
+            case STATUSBAR_EXTRA_PADDING_TOP:
+            case STATUSBAR_EXTRA_PADDING_END:
+                mView.loadDimens();
+                mView.updatePaddings();
+                break;
+            default:
+                break;
+         }
     }
 
     /** Should be called when the theme changes. */
     public void onThemeChanged() {
         mView.onThemeChanged(mTintedIconManager);
+        if (mNetworkIcons != null
+                && mNetworkIcons.getIconManager() instanceof TintedIconManager network) {
+            mView.onThemeChanged(network);
+        }
     }
 
     /** Sets whether user switcher is enabled. */
@@ -756,6 +824,19 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
         });
     }
 
+    private void updateBatteryVisibility() {
+        ArraySet<String> hideList = StatusBarIconController.getIconHideList(mContext,
+                Settings.Secure.getString(mContext.getContentResolver(),
+                        StatusBarIconController.ICON_HIDE_LIST));
+        mMainExecutor.execute(() -> {
+            if (hideList.contains("battery")) {
+                mSystemIconsContainer.removeView(mBatteryComposeView);
+            } else if (mSystemIconsContainer.indexOfChild(mBatteryComposeView) == -1) {
+                mSystemIconsContainer.addView(mBatteryComposeView, -1);
+            }
+        });
+    }
+
     @VisibleForTesting
     void updateBlockedIcons() {
         List<String> newBlockList = StatusBarIconBlocklistKt
@@ -823,6 +904,13 @@ public class KeyguardStatusBarViewController extends ViewController<KeyguardStat
     private boolean isMigrationEnabled() {
         return SceneContainerFlag.isEnabled();
     }
+
+    private final ContentObserver mIconHideListObserver = new ContentObserver(null) {
+        @Override
+        public void onChange(boolean selfChange) {
+            updateBatteryVisibility();
+        }
+    };
 
     private final ContentObserver mVolumeSettingObserver = new ContentObserver(null) {
         @Override

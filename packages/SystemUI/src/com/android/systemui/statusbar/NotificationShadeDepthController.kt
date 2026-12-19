@@ -19,17 +19,11 @@ package com.android.systemui.statusbar
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
-import android.content.Context
-import android.database.ContentObserver
-import android.os.Handler
 import android.app.WindowConfiguration
 import android.os.SystemClock
-import android.os.UserHandle
-import android.provider.Settings
 import android.util.IndentingPrintWriter
 import android.util.Log
 import android.util.MathUtils
-import android.util.TypedValue
 import android.view.Choreographer
 import android.view.Display
 import android.view.Display.DEFAULT_DISPLAY
@@ -46,7 +40,6 @@ import com.android.systemui.Flags
 import com.android.systemui.Flags.checkDesktopModeForSpacialModelAppPushback
 import com.android.systemui.animation.ShadeInterpolation
 import com.android.systemui.dagger.SysUISingleton
-import com.android.systemui.dagger.qualifiers.Main
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.desktop.DesktopModeRepository
 import com.android.systemui.display.data.repository.FocusedDisplayRepository
@@ -81,8 +74,6 @@ import kotlinx.coroutines.launch
 class NotificationShadeDepthController
 @Inject
 constructor(
-    @Application private val context: Context,
-    @Main private val mainHandler: Handler,
     private val statusBarStateController: StatusBarStateController,
     private val blurUtils: BlurUtils,
     private val biometricUnlockController: BiometricUnlockController,
@@ -105,18 +96,21 @@ constructor(
         private const val VELOCITY_SCALE = 100f
         private const val MAX_VELOCITY = 3000f
         private const val MIN_VELOCITY = -MAX_VELOCITY
-        private const val INTERACTION_BLUR_FRACTION = 0.9f
+        private const val INTERACTION_BLUR_FRACTION = 0.8f
         private const val ANIMATION_BLUR_FRACTION = 1f - INTERACTION_BLUR_FRACTION
         private const val TRANSITION_THRESHOLD = 0.98f
-        private const val PUSHBACK_SCALE_FOR_LAUNCHER = 0.05f
+        private const val PUSHBACK_SCALE_FOR_LAUNCHER = 0f
 
-        private const val PUSHBACK_SCALE_FOR_APP = 0.025f
+        private const val PUSHBACK_SCALE_FOR_APP = 0f
 
         private const val TAG = "DepthController"
     }
 
+
+    private val isZoomOutEnabled =
+        PUSHBACK_SCALE_FOR_LAUNCHER != 0f || PUSHBACK_SCALE_FOR_APP != 0f
+
     private val shadeDisplayId = shadeDisplaysRepository.get().displayId
-    private var userDefinedMaxBlurRadius: Int = 0
 
     lateinit var root: View
     private var keyguardAnimator: Animator? = null
@@ -159,7 +153,7 @@ constructor(
         set(value) {
             field = value
             brightnessMirrorSpring.animateTo(
-                if (value) getShadeBlurRadiusOfRatio(1f) else 0
+                if (value) blurUtils.blurRadiusOfRatio(1f).toInt() else 0
             )
         }
 
@@ -265,56 +259,26 @@ constructor(
             scheduleUpdate()
         }
 
-    private fun updateMaxBlurRadius() {
-        val radiusDpSetting = Settings.System.getIntForUser(
-            context.contentResolver,
-            "shade_blur_radius",
-            20,
-            UserHandle.USER_CURRENT
-        )
-
-        userDefinedMaxBlurRadius = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            radiusDpSetting.toFloat(),
-            context.resources.displayMetrics
-        ).toInt()
-        scheduleUpdate()
-    }
-
-    private fun getShadeBlurRadiusOfRatio(ratio: Float): Int {
-        return (ratio * userDefinedMaxBlurRadius).toInt()
-    }
-
-    private fun getShadeRatioOfBlurRadius(radius: Float): Float {
-        if (userDefinedMaxBlurRadius == 0) return 0f
-        return radius / userDefinedMaxBlurRadius.toFloat()
-    }
-
     private fun computeBlurAndZoomOut(): Pair<Int, Float> {
         val animationRadius =
             MathUtils.constrain(
                 shadeAnimation.radius,
                 blurUtils.minBlurRadius,
-                userDefinedMaxBlurRadius.toFloat(),
+                blurUtils.maxBlurRadius,
             )
         val expansionRadius =
-            getShadeBlurRadiusOfRatio(
+            blurUtils.blurRadiusOfRatio(
                 ShadeInterpolation.getNotificationScrimAlpha(
                     if (shouldApplyShadeBlur()) shadeExpansion else 0f
                 )
             )
         var combinedBlur =
-            (expansionRadius.toFloat() * INTERACTION_BLUR_FRACTION +
+            (expansionRadius * INTERACTION_BLUR_FRACTION +
                 animationRadius * ANIMATION_BLUR_FRACTION)
         val qsExpandedRatio =
             ShadeInterpolation.getNotificationScrimAlpha(qsPanelExpansion) * shadeExpansion
-        combinedBlur =
-            max(combinedBlur, getShadeBlurRadiusOfRatio(qsExpandedRatio).toFloat())
-        combinedBlur =
-            max(
-                combinedBlur,
-                getShadeBlurRadiusOfRatio(transitionToFullShadeProgress).toFloat()
-            )
+        combinedBlur = max(combinedBlur, blurUtils.blurRadiusOfRatio(qsExpandedRatio))
+        combinedBlur = max(combinedBlur, blurUtils.blurRadiusOfRatio(transitionToFullShadeProgress))
         var shadeRadius = max(combinedBlur, wakeAndUnlockBlurRadius)
 
         if (areBlursDisabledForAppLaunch || blursDisabledForUnlock) {
@@ -329,6 +293,8 @@ constructor(
         // If the blur comes from waking up, we don't want to zoom out the background
         val zoomOut =
             when {
+                // Zoom-out disabled — skip lookup in blurRadiusToZoomOut() entirely.
+                !isZoomOutEnabled -> 0f
                 // When the shade is in another display, we don't want to zoom out the background.
                 // Only the default display is supported right now.
                 !isShadeOnDefaultDisplay -> 0f
@@ -367,7 +333,7 @@ constructor(
             when {
                 disableZoomForMode -> 0f
                 scrimsVisible -> 0f
-                else -> MathUtils.saturate(getShadeRatioOfBlurRadius(blurRadius))
+                else -> MathUtils.saturate(blurUtils.ratioOfBlurRadius(blurRadius))
             }
         return zoomOut
     }
@@ -382,7 +348,8 @@ constructor(
 
     @VisibleForTesting
     fun zoomOutAsScale(zoomOutProgress: Float): Float =
-        1.0f - zoomOutProgress * getPushbackScale(isHomeFocused)
+        if (!isZoomOutEnabled) 1.0f
+        else 1.0f - zoomOutProgress * getPushbackScale(isHomeFocused)
 
     private fun getPushbackScale(isHomeFocused: Boolean): Float =
         if (isHomeFocused) PUSHBACK_SCALE_FOR_LAUNCHER else PUSHBACK_SCALE_FOR_APP
@@ -396,7 +363,7 @@ constructor(
             val opaque = shouldBlurBeOpaque
             val blurScale = zoomOutAsScale(zoomOutFromShadeRadius)
             TrackTracer.instantForGroup("shade", "shade_blur_radius", blur)
-            blurUtils.applyBlur(root.viewRootImpl, blur, opaque, blurScale)
+            blurUtils.applyShadeBlur(root.viewRootImpl, blur, opaque, blurScale)
             onBlurApplied(blur, zoomOutFromShadeRadius)
         }
 
@@ -513,20 +480,8 @@ constructor(
             blurUtils.blurRadiusOfRatioForAod(ratio)
         }
     }
-    private val settingsObserver: ContentObserver
 
     init {
-
-        settingsObserver = object : ContentObserver(mainHandler) {
-            override fun onChange(selfChange: Boolean) {
-                updateMaxBlurRadius()
-            }
-        }
-        context.contentResolver.registerContentObserver(
-            Settings.System.getUriFor("shade_blur_radius"), false, settingsObserver, UserHandle.USER_ALL
-        )
-        updateMaxBlurRadius()
-
         dumpManager.registerCriticalDumpable(javaClass.name, this)
         if (WAKE_UP_ANIMATION_ENABLED) {
             keyguardStateController.addCallback(keyguardStateCallback)
@@ -724,7 +679,7 @@ constructor(
             }
 
         shadeAnimation.setStartVelocity(velocity)
-        shadeAnimation.animateTo(getShadeBlurRadiusOfRatio(targetBlurNormalized))
+        shadeAnimation.animateTo(blurUtils.blurRadiusOfRatio(targetBlurNormalized).toInt())
     }
 
     private fun scheduleUpdate() {
@@ -785,7 +740,6 @@ constructor(
             it.println("qsPanelExpansion: $qsPanelExpansion")
             it.println("transitionToFullShadeProgress: $transitionToFullShadeProgress")
             it.println("lastAppliedBlur: $lastAppliedBlur")
-            it.println("userDefinedMaxBlurRadius: $userDefinedMaxBlurRadius")
         }
     }
 
@@ -799,7 +753,7 @@ constructor(
 
         /** Depth ratio of the current blur radius. */
         val ratio
-            get() = this@NotificationShadeDepthController.getShadeRatioOfBlurRadius(radius)
+            get() = blurUtils.ratioOfBlurRadius(radius)
 
         /** Radius that we're animating to. */
         private var pendingRadius = -1

@@ -28,22 +28,22 @@ import static com.android.systemui.navigationbar.gestural.Utilities.isTrackpadTh
 import static com.android.systemui.shared.system.QuickStepContract.SYSUI_STATE_TOUCHPAD_GESTURES_DISABLED;
 import static com.android.wm.shell.windowdecor.DragResizeWindowGeometry.isEdgeResizePermitted;
 
+import static org.lineageos.internal.util.DeviceKeysConstants.Action;
+
 import static java.util.stream.Collectors.joining;
 
 import android.annotation.NonNull;
 import android.annotation.Nullable;
 import android.app.ActivityManager;
-import android.app.ActivityOptions;
-import android.app.KeyguardManager;
 import android.companion.virtualdevice.flags.Flags;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
-import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.content.pm.PackageManager.NameNotFoundException;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.database.ContentObserver;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
 import android.graphics.PointF;
@@ -52,24 +52,20 @@ import android.graphics.Region;
 import android.hardware.display.DisplayManager;
 import android.hardware.input.InputManager;
 import android.icu.text.SimpleDateFormat;
-import android.os.AsyncTask;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.SystemProperties;
 import android.os.Trace;
 import android.os.UserHandle;
-import android.os.Vibrator;
-import android.os.VibrationEffect;
 import android.provider.DeviceConfig;
 import android.provider.Settings;
 import android.util.ArraySet;
-import android.text.TextUtils;
 import android.util.DisplayMetrics;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Display;
+import android.view.HapticFeedbackConstants;
 import android.view.ISystemGestureExclusionListener;
 import android.view.IWindowManager;
 import android.view.InputDevice;
@@ -78,6 +74,7 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
+import android.view.View;
 import android.view.ViewConfiguration;
 import android.view.WindowManager;
 import android.view.WindowManagerGlobal;
@@ -88,18 +85,12 @@ import androidx.annotation.DimenRes;
 import com.android.internal.config.sysui.SystemUiDeviceConfigFlags;
 import com.android.internal.policy.GestureNavigationSettingsObserver;
 import com.android.systemui.LauncherProxyService;
-import com.android.internal.util.voltage.VoltageUtils;
-import com.android.systemui.Dependency;
 import com.android.systemui.contextualeducation.GestureType;
 import com.android.systemui.dagger.qualifiers.Background;
 import com.android.systemui.model.SysUiState;
 import com.android.systemui.navigationbar.NavigationModeController;
 import com.android.systemui.navigationbar.gestural.domain.GestureInteractor;
 import com.android.systemui.navigationbar.gestural.domain.TaskMatcher;
-import com.android.systemui.navigationbar.gestural.pie.PieItem;
-import com.android.systemui.navigationbar.gestural.pie.PieItemRepository;
-import com.android.systemui.navigationbar.gestural.pie.PieMenuController;
-import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.NavigationEdgeBackPlugin;
 import com.android.systemui.res.R;
@@ -112,16 +103,18 @@ import com.android.systemui.shared.system.TaskStackChangeListener;
 import com.android.systemui.shared.system.TaskStackChangeListeners;
 import com.android.systemui.statusbar.phone.LightBarController;
 import com.android.systemui.topui.TopUiController;
-import com.android.systemui.tuner.TunerService;
 import com.android.systemui.util.concurrency.BackPanelUiThread;
 import com.android.systemui.util.concurrency.UiThreadContext;
 import com.android.systemui.util.kotlin.JavaAdapter;
+import com.android.systemui.rr.workbench.screen.WorkbenchController;
 import com.android.wm.shell.back.BackAnimation;
-import com.android.wm.shell.bubbles.BubbleController;
 import com.android.wm.shell.desktopmode.api.DesktopMode;
 import com.android.wm.shell.pip.Pip;
 import com.android.wm.shell.shared.desktopmode.DesktopState;
 
+import lineageos.providers.LineageSettings;
+
+import dagger.Lazy;
 import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
 import dagger.assisted.AssistedInject;
@@ -148,21 +141,17 @@ import javax.inject.Provider;
 /**
  * Utility class to handle edge swipes for back gesture
  */
-public class EdgeBackGestureHandler implements TunerService.Tunable {
+public class EdgeBackGestureHandler {
 
     private static final String TAG = "EdgeBackGestureHandler";
     private static final int MAX_LONG_PRESS_TIMEOUT = SystemProperties.getInt(
             "gestures.back_timeout", 250);
-
-    private static final String BACK_GESTURE_HEIGHT =
-            "system:" + Settings.System.BACK_GESTURE_HEIGHT;
 
     private static final int MAX_NUM_LOGGED_PREDICTIONS = 10;
     private static final int MAX_NUM_LOGGED_GESTURES = 10;
 
     public static final boolean DEBUG_MISSING_GESTURE = false;
     public static final String DEBUG_MISSING_GESTURE_TAG = "NoBackGesture";
-    public static final int LONG_SWIPE_ACTION_PIE = 18;
 
     private ISystemGestureExclusionListener mGestureExclusionListener =
             new ISystemGestureExclusionListener.Stub() {
@@ -234,7 +223,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
     private final InputManager mInputManager;
     private final Optional<Pip> mPipOptional;
     private final Optional<DesktopMode> mDesktopModeOptional;
-    private final Optional<BubbleController> mBubbleControllerOptional;
     private final FalsingManager mFalsingManager;
     private final Configuration mLastReportedConfig = new Configuration();
 
@@ -258,8 +246,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
     private Job mBlockedActivitiesJob = null;
 
     private final JavaAdapter mJavaAdapter;
-
-    private final TunerService mTunerService;
 
     // The left side edge width where touch down is allowed
     private int mEdgeWidthLeft;
@@ -292,22 +278,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
     private boolean mIsOnLeftEdge;
     private boolean mDeferSetIsOnLeftEdge;
 
-    private int mLeftLongSwipeAction;
-    private int mRightLongSwipeAction;
-    private boolean mIsExtendedSwipe;
-    private int mLeftVerticalSwipeAction;
-    private int mRightVerticalSwipeAction;
-    private final PieItemRepository mPieRepository;
-    private final PieMenuController mPieController;
-    private boolean mPieEnabled;
-    private boolean mPieHaptic;
-    private boolean mPieShowing;
-    private boolean mPieIsVertical;
-    private Handler mHandler;
-    private boolean mImeVisible;
-    private float mStartX;
-    private float mStartY;
-
     private boolean mIsAttached;
     private boolean mIsGestureHandlingEnabled;
     private final Set<Integer> mTrackpadsConnected = new ArraySet<>();
@@ -316,6 +286,9 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
     private boolean mIsEnabled;
     private boolean mIsNavBarShownTransiently;
     private boolean mIsBackGestureAllowed;
+    private boolean mIsLongSwipeEnabled;
+    private boolean mIsBackGestureArrowEnabled;
+    private boolean mIsEdgeHapticEnabled;
     private boolean mIsTrackpadThreeFingerSwipe;
     private boolean mIsButtonForcedVisible;
 
@@ -323,14 +296,15 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
             new HashMap<>();
 
     private BackAnimation mBackAnimation;
+    private final Lazy<WorkbenchController> mWorkbenchController;
+    private boolean mWorkbenchBack;
+    private boolean mWorkbenchButton;
 
     private int mLeftInset;
     private int mRightInset;
     @SystemUiStateFlags
     private long mSysUiFlags;
-
-    private int mEdgeHeight;
-    private int mEdgeHeightSetting = 0;
+    private float mLongSwipeWidth;
 
     // For Tf-Lite model.
     private BackGestureTfClassifierProvider mBackGestureTfClassifierProvider;
@@ -355,26 +329,34 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
     private final DisplayManager mDisplayManager;
     private final DisplayBackGestureHandlerImpl.Factory mDisplayBackGestureHandlerFactory;
     private final DesktopState mDesktopState;
-    private final Provider<ActivityStarter> mActivityStarterProvider;
 
     private final GestureNavigationSettingsObserver mGestureNavigationSettingsObserver;
     private final TopUiController mTopUiController;
 
-    private final Vibrator mVibrator;
-
-    private boolean mIsBackGestureArrowEnabled;
-    private boolean mIsEdgeHapticEnabled;
+    private final ContentObserver mBackGestureSettingsObserver = new ContentObserver(null) {
+        @Override
+        public void onChange(boolean selfChange) {
+            mUiThreadContext.getExecutor().execute(() -> {
+                updateBackArrowSetting();
+                updateEdgeHapticSetting();
+            });
+        }
+    };
 
     private final NavigationEdgeBackPlugin.BackCallback mBackCallback =
             new NavigationEdgeBackPlugin.BackCallback() {
                 @Override
-                public void triggerBack() {
+                public void triggerBack(boolean isLongPress) {
                     // Notify FalsingManager that an intentional gesture has occurred.
                     mFalsingManager.isFalseTouch(BACK_GESTURE);
                     // Only inject back keycodes when ahead-of-time back dispatching is disabled.
-                    if (mBackAnimation == null) {
-                        boolean sendDown = sendEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK);
-                        boolean sendUp = sendEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK);
+                    if (mWorkbenchBack) {
+                        mWorkbenchController.get().back();
+                    } else if (mBackAnimation == null) {
+                        boolean sendDown = sendEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK,
+                                isLongPress ? KeyEvent.FLAG_LONG_SWIPE : 0);
+                        boolean sendUp = sendEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK,
+                                isLongPress ? KeyEvent.FLAG_LONG_SWIPE : 0);
                         if (DEBUG_MISSING_GESTURE) {
                             Log.d(DEBUG_MISSING_GESTURE_TAG, "Triggered back: down="
                                     + sendDown + ", up=" + sendUp);
@@ -395,7 +377,7 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
 
                 @Override
                 public void cancelBack() {
-                    if (mBackAnimation != null) {
+                    if (mBackAnimation != null && !mWorkbenchBack) {
                         mBackAnimation.setTriggerBack(false);
                     }
                     logGesture(SysUiStatsLog.BACK_GESTURE__TYPE__INCOMPLETE);
@@ -403,8 +385,15 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
 
                 @Override
                 public void setTriggerBack(boolean triggerBack) {
-                    if (mBackAnimation != null) {
+                    if (mBackAnimation != null && !mWorkbenchBack) {
                         mBackAnimation.setTriggerBack(triggerBack);
+                    }
+                }
+
+                @Override
+                public void setTriggerLongSwipe(boolean triggerLongSwipe) {
+                    if (mBackAnimation != null && !mWorkbenchBack) {
+                        mBackAnimation.setTriggerLongSwipe(triggerLongSwipe);
                     }
                 }
             };
@@ -512,7 +501,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
             InputManager inputManager,
             Optional<Pip> pipOptional,
             Optional<DesktopMode> desktopModeOptional,
-            Optional<BubbleController> bubbleControllerOptional,
             FalsingManager falsingManager,
             Provider<BackGestureTfClassifierProvider> backGestureTfClassifierProviderProvider,
             Provider<LightBarController> lightBarControllerProvider,
@@ -522,10 +510,9 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
             DisplayManager displayManager,
             DisplayBackGestureHandlerImpl.Factory displayBackGestureHandlerFactory,
             DesktopState desktopState,
-            Provider<ActivityStarter> activityStarterProvider) {
+            Lazy<WorkbenchController> workbenchController) {
         mContext = context;
         mMainDisplayId = context.getDisplayId();
-        mVibrator = context.getSystemService(Vibrator.class);
         mUiThreadContext = uiThreadContext;
         mBackgroundExecutor = backgroundExecutor;
         mBgHandler = bgHandler;
@@ -540,20 +527,19 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         mInputManager = inputManager;
         mPipOptional = pipOptional;
         mDesktopModeOptional = desktopModeOptional;
-        mBubbleControllerOptional = bubbleControllerOptional;
         mFalsingManager = falsingManager;
         mBackGestureTfClassifierProviderProvider = backGestureTfClassifierProviderProvider;
         mLightBarControllerProvider = lightBarControllerProvider;
         mGestureInteractor = gestureInteractor;
         mJavaAdapter = javaAdapter;
-        mTunerService = Dependency.get(TunerService.class);
         mLastReportedConfig.setTo(mContext.getResources().getConfiguration());
         mDisplayManager = displayManager;
         mDisplayBackGestureHandlerFactory = displayBackGestureHandlerFactory;
         mDesktopState = desktopState;
+        mWorkbenchController = workbenchController;
 
         ComponentName recentsComponentName = ComponentName.unflattenFromString(
-                context.getString(com.android.internal.R.string.config_recentsComponentName));
+                com.android.internal.util.rr.Utils.getRecentsComponent(context.getResources()));
         if (recentsComponentName != null) {
             String recentsPackageName = recentsComponentName.getPackageName();
             PackageManager manager = context.getPackageManager();
@@ -594,12 +580,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                 mUiThreadContext.getHandler(), bgHandler, mContext,
                 this::onNavigationSettingsChanged);
 
-        mHandler = new Handler();
-        mPieRepository = new PieItemRepository(context, backgroundExecutor);
-        mPieController = new PieMenuController(context, windowManager,
-                mUiThreadContext.getHandler(), backgroundExecutor, mPieRepository);
-        mPieController.setLaunchHandler((item, vertical) -> launchPieItem(item, vertical));
-        mActivityStarterProvider = activityStarterProvider;
         updateCurrentUserResources();
         mTopUiController = topUiController;
     }
@@ -627,8 +607,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         final boolean previousForcedVisible = mIsButtonForcedVisible;
         mIsButtonForcedVisible =
                 mGestureNavigationSettingsObserver.areNavigationButtonForcedVisible();
-        mIsBackGestureArrowEnabled = mGestureNavigationSettingsObserver.getBackArrowGesture();
-        mIsEdgeHapticEnabled = mGestureNavigationSettingsObserver.getEdgeHapticEnabled();
         // Update this before calling mButtonForcedVisibleCallback since NavigationBar will relayout
         // and query isHandlingGestures() as a part of the callback
         mIsBackGestureAllowed = !mIsButtonForcedVisible;
@@ -636,15 +614,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                 && mButtonForcedVisibleCallback != null) {
             mButtonForcedVisibleCallback.accept(mIsButtonForcedVisible);
         }
-
-        mLeftLongSwipeAction = mGestureNavigationSettingsObserver.getLeftLongSwipeAction();
-        mRightLongSwipeAction = mGestureNavigationSettingsObserver.getRightLongSwipeAction();
-        mIsExtendedSwipe = mGestureNavigationSettingsObserver.getIsExtendedSwipe();
-        mLeftVerticalSwipeAction = mGestureNavigationSettingsObserver.getLeftLSwipeAction();
-        mRightVerticalSwipeAction = mGestureNavigationSettingsObserver.getRightLSwipeAction();
-        mPieEnabled = mGestureNavigationSettingsObserver.getIsPieEnabled();
-        mPieHaptic = mGestureNavigationSettingsObserver.getIsPieHaptic();
-        mPieRepository.invalidate();
 
         final DisplayMetrics dm = res.getDisplayMetrics();
         final float defaultGestureHeight = res.getDimension(
@@ -660,9 +629,23 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         if (mMLEnableWidth > mEdgeWidthRight) mMLEnableWidth = mEdgeWidthRight;
         if (mMLEnableWidth > mEdgeWidthLeft) mMLEnableWidth = mEdgeWidthLeft;
 
-        mEdgeHeightSetting = Settings.System.getIntForUser(mContext.getContentResolver(),
-                        Settings.System.BACK_GESTURE_HEIGHT, 0, UserHandle.USER_CURRENT);
-        updateEdgeHeightValue();
+        mContext.getContentResolver().registerContentObserver(
+                LineageSettings.System.getUriFor(LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION),
+                false, new ContentObserver(mUiThreadContext.getHandler()) {
+                    @Override
+                    public void onChange(boolean selfChange) {
+                        mIsLongSwipeEnabled = Action.fromIntSafe(
+                                LineageSettings.System.getInt(mContext.getContentResolver(),
+                                        LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION,
+                                        Action.VOLUME_PANEL.ordinal())) != Action.NOTHING;
+                        updateLongSwipeWidth();
+                    }
+                });
+        mContext.getContentResolver().notifyChange(LineageSettings.System.getUriFor(
+                LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION), null);
+
+        updateBackArrowSetting();
+        updateEdgeHapticSetting();
 
         // Reduce the default touch slop to ensure that we can intercept the gesture
         // before the app starts to react to it.
@@ -714,7 +697,12 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         }
         updateIsEnabled();
         mUserTracker.addCallback(mUserChangedCallback, mUiThreadContext.getExecutor());
-        mTunerService.addTunable(this, BACK_GESTURE_HEIGHT);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.BACK_GESTURE_ARROW), false,
+                mBackGestureSettingsObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.Secure.getUriFor(Settings.Secure.BACK_GESTURE_HAPTIC), false,
+                mBackGestureSettingsObserver, UserHandle.USER_ALL);
     }
 
     /**
@@ -722,21 +710,13 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
      */
     public void onNavBarDetached() {
         mIsAttached = false;
-        if (mPieShowing) {
-            try {
-                mPieController.dismiss(false);
-            } catch (Exception e) {
-                Log.w(TAG, "pie dismiss failed", e);
-            }
-            mPieShowing = false;
-        }
         mLauncherProxyService.removeCallback(mQuickSwitchListener);
         mSysUiState.removeCallback(mSysUiStateCallback);
         mInputManager.unregisterInputDeviceListener(mInputDeviceListener);
         mTrackpadsConnected.clear();
         updateIsEnabled();
         mUserTracker.removeCallback(mUserChangedCallback);
-        mTunerService.removeTunable(this);
+        mContext.getContentResolver().unregisterContentObserver(mBackGestureSettingsObserver);
     }
 
     /**
@@ -752,11 +732,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         } finally {
             Trace.endSection();
         }
-    }
-
-    private void vibrateBack(boolean light) {
-        AsyncTask.execute(() ->
-            mVibrator.vibrate(VibrationEffect.get(VibrationEffect.EFFECT_DOUBLE_CLICK, true  /* fallback */)));
     }
 
     public void onNavBarTransientStateChanged(boolean isTransient) {
@@ -791,6 +766,9 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                 try {
                     mDisplayBackGestureHandlers.put(
                             displayId, createDisplayBackGestureHandler(display));
+                    updateBackArrowVisibility();
+                    updateEdgeHaptic();
+                    updateInsets();
                 } catch (IllegalArgumentException e) {
                     // This can happen when a display is instantly removed after being added. Note
                     // that `isDesktopModeSupportedOnDisplay` above just returns `false` if the
@@ -828,13 +806,11 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                 displayWindowManager = mDefaultWindowManager;
             }
         }
-        DisplayBackGestureHandler handler = mDisplayBackGestureHandlerFactory.create(windowContext, displayWindowManager,
+        return mDisplayBackGestureHandlerFactory.create(windowContext, displayWindowManager,
                 mBackCallback, (ev) -> {
                     onInputEvent(ev);
                     return Unit.INSTANCE;
                 });
-        handler.setLongSwipeEnabled(mIsExtendedSwipe);
-        return handler;
     }
 
     private void removeAndDisposeDisplayResource(int displayId) {
@@ -917,9 +893,11 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                 for (Display display : mDisplayManager.getDisplays()) {
                     mDisplayBackGestureHandlers.put(display.getDisplayId(),
                             createDisplayBackGestureHandler(display));
-
-                    updateEdgeHeightValue();
                 }
+                updateLongSwipeWidth();
+                updateBackArrowVisibility();
+                updateEdgeHaptic();
+                updateInsets();
 
                 // Begin listening to changes in blocked activities list
                 mBlockedActivitiesJob = mJavaAdapter.alwaysCollectFlow(
@@ -945,31 +923,48 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         return mIsButtonForcedVisible;
     }
 
-    @Override
-    public void onTuningChanged(String key, String newValue) {
-        if (BACK_GESTURE_HEIGHT.equals(key)) {
-            mEdgeHeightSetting = TunerService.parseInteger(newValue, 0);
-            updateEdgeHeightValue();
+    private void updateLongSwipeWidth() {
+        if (!mIsEnabled) {
+            return;
+        }
+
+        for (DisplayBackGestureHandler displayBackGestureHandler :
+                mDisplayBackGestureHandlers.values()) {
+            displayBackGestureHandler.setLongSwipeEnabled(mIsLongSwipeEnabled);
         }
     }
 
-    private void updateEdgeHeightValue() {
-        if (mDisplaySize == null) {
+    private void updateBackArrowSetting() {
+        mIsBackGestureArrowEnabled = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                        Settings.Secure.BACK_GESTURE_ARROW, 1, UserHandle.USER_CURRENT) != 0;
+        updateBackArrowVisibility();
+    }
+
+    private void updateEdgeHapticSetting() {
+        mIsEdgeHapticEnabled = Settings.Secure.getIntForUser(mContext.getContentResolver(),
+                        Settings.Secure.BACK_GESTURE_HAPTIC, 1, UserHandle.USER_CURRENT) != 0;
+        updateEdgeHaptic();
+    }
+
+    private void updateEdgeHaptic() {
+        if (!mIsEnabled) {
             return;
         }
-        // mEdgeHeightSetting cant be range 0 - 3
-        // 0 means full height
-        // 1 measns half of the screen
-        // 2 means lower third of the screen
-        // 3 means lower sicth of the screen
-        if (mEdgeHeightSetting == 0) {
-            mEdgeHeight = mDisplaySize.y;
-        } else if (mEdgeHeightSetting == 1) {
-            mEdgeHeight = (mDisplaySize.y * 3) / 4;
-        } else if (mEdgeHeightSetting == 2) {
-            mEdgeHeight = mDisplaySize.y / 2;
-        } else {
-            mEdgeHeight = mDisplaySize.y / 4;
+
+        for (DisplayBackGestureHandler displayBackGestureHandler :
+                mDisplayBackGestureHandlers.values()) {
+            displayBackGestureHandler.setEdgeHapticEnabled(mIsEdgeHapticEnabled);
+        }
+    }
+
+    private void updateBackArrowVisibility() {
+        if (!mIsEnabled) {
+            return;
+        }
+
+        for (DisplayBackGestureHandler displayBackGestureHandler :
+                mDisplayBackGestureHandlers.values()) {
+            displayBackGestureHandler.setBackArrowVisibility(mIsBackGestureArrowEnabled);
         }
     }
 
@@ -1107,11 +1102,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         if (y >= (mDisplaySize.y - mBottomGestureHeight)) {
             return false;
         }
-        if (mEdgeHeight != 0) {
-            if (y < (mDisplaySize.y - mBottomGestureHeight - mEdgeHeight)) {
-                return false;
-            }
-        }
         // If the point is way too far (twice the margin), it is
         // not interesting to us for logging purposes, nor we
         // should process it.  Simply return false and keep
@@ -1172,19 +1162,7 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
             return withinRange;
         }
 
-        /* If Launcher is showing and wants to block back gesture, let's still trigger our custom
-        swipe actions at the very bottom of the screen, because we are cool.*/
-        boolean isInExcludedRegion = false;
-        // still block extended swipe if keyboard is showing, to avoid conflicts with IME gestures
-        if (!mImeVisible && (
-                mIsExtendedSwipe
-                || (mLeftLongSwipeAction != 0 && mIsOnLeftEdge)  || (mRightLongSwipeAction != 0 && !mIsOnLeftEdge))) {
-            isInExcludedRegion= mExcludeRegion.contains(x, y)
-                && y < ((mDisplaySize.y / 4) * 3);
-        } else {
-            isInExcludedRegion= mExcludeRegion.contains(x, y);
-        }
-        if (isInExcludedRegion) {
+        if (mExcludeRegion.contains(x, y)) {
             if (withinRange) {
                 // We don't have the end point for logging purposes.
                 mEndPoint.x = -1;
@@ -1200,22 +1178,8 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         return withinRange;
     }
 
-    public void setImeVisible(boolean visible) {
-        mImeVisible = visible;
-        if (visible && mPieShowing) {
-            try {
-                mPieController.dismiss(false);
-            } catch (Exception e) {
-                Log.w(TAG, "pie dismiss failed", e);
-            }
-            mPieShowing = false;
-            mHandler.removeCallbacksAndMessages(null);
-        }
-    }
-
     private void cancelGesture(MotionEvent ev) {
         // Send action cancel to reset all the touch events
-        mHandler.removeCallbacksAndMessages(null);
         mAllowGesture = false;
         mLogGesture = false;
         mInRejectedExclusion = false;
@@ -1253,10 +1217,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
 
     private void onMotionEvent(MotionEvent ev) {
         int action = ev.getActionMasked();
-        if (mPieShowing) {
-            handlePieMotion(ev);
-            return;
-        }
         DisplayBackGestureHandler displayBackGestureHandler = mDisplayBackGestureHandlers.get(
                 ev.getDisplayId());
         if (displayBackGestureHandler == null) {
@@ -1302,13 +1262,12 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                 mAllowGesture = isBackAllowedCommon && !mUsingThreeButtonNav && isWithinInsets
                         && isWithinTouchRegion(ev) && !isButtonPressFromTrackpadOrMouse(ev);
             }
+            mWorkbenchBack = mAllowGesture && ev.getDisplayId() == Display.DEFAULT_DISPLAY
+                    && mWorkbenchController.get().isOpen();
             if (mAllowGesture) {
                 displayBackGestureHandler.setIsLeftPanel(mIsOnLeftEdge);
                 displayBackGestureHandler.onMotionEvent(ev);
                 mLastDownEventDisplayId = ev.getDisplayId();
-                displayBackGestureHandler.setBackArrowVisibility(mIsBackGestureArrowEnabled);
-                displayBackGestureHandler.setEdgeHapticEnabled(mIsEdgeHapticEnabled);
-                displayBackGestureHandler.setLongSwipeEnabled(mIsExtendedSwipe);
                 dispatchToBackAnimation(ev);
             }
             if (mLogGesture || mIsTrackpadThreeFingerSwipe) {
@@ -1332,13 +1291,9 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                     mGestureBlockingActivityRunning.get(), mIsInPip, mDisplaySize,
                     mEdgeWidthLeft, mLeftInset, mEdgeWidthRight, mRightInset,
                     displayBackGestureHandler.getExcludeRegion()));
-            mStartX = ev.getX();
-            mStartY = ev.getY();
         } else if (mAllowGesture || mLogGesture) {
             boolean mLastFrameThresholdCrossed = mThresholdCrossed;
             if (!mThresholdCrossed) {
-                // mThresholdCrossed is true only after the first move event
-                // then other events will go straight to "forward touch" line
                 mEndPoint.x = (int) ev.getX();
                 mEndPoint.y = (int) ev.getY();
                 if (action == MotionEvent.ACTION_POINTER_DOWN && !mIsTrackpadThreeFingerSwipe) {
@@ -1361,8 +1316,7 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                         mDeferSetIsOnLeftEdge = false;
                     }
 
-                    int elapsedTime = (int)(ev.getEventTime() - ev.getDownTime());
-                    if (elapsedTime > mLongPressTimeout) {
+                    if ((ev.getEventTime() - ev.getDownTime()) > mLongPressTimeout) {
                         if (mAllowGesture) {
                             logGesture(SysUiStatsLog.BACK_GESTURE__TYPE__INCOMPLETE_LONG_PRESS);
                             cancelGesture(ev);
@@ -1391,18 +1345,7 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                         return;
                     } else if (dx > dy && dx > mTouchSlop) {
                         if (mAllowGesture) {
-                            int edgeAction = getActionForEdge(false);
-                            if (edgeAction == LONG_SWIPE_ACTION_PIE) {
-                                mPieOpenAction.setIsVertical(false);
-                                mHandler.postDelayed(mPieOpenAction, (mLongPressTimeout
-                                        - elapsedTime) + PIE_HOLD_DELAY_EXTRA_MS);
-                                // mThresholdCrossed is now set to true so on next move event the handler won't get triggered again
-                            } else if (edgeAction != 0 && !mIsExtendedSwipe) {
-                                mLongSwipeAction.setIsVertical(false);
-                                mHandler.postDelayed(mLongSwipeAction, (mLongPressTimeout  - elapsedTime));
-                                // mThresholdCrossed is now set to true so on next move event the handler won't get triggered again
-                            }
-                            if (mBackAnimation == null) {
+                            if (mBackAnimation == null || mWorkbenchBack) {
                                 pilferPointers(ev.getDisplayId());
                             }
                             mThresholdCrossed = true;
@@ -1413,50 +1356,12 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
                 }
             }
 
-            boolean isUp = action == MotionEvent.ACTION_UP;
-            boolean isCancel = action == MotionEvent.ACTION_CANCEL;
-            boolean isMove = action == MotionEvent.ACTION_MOVE;
-            float longSwipeThreshold = mDisplaySize.x * 0.45f;
-            float touchTranslation = Math.abs(ev.getX() - mStartX);
-            boolean almostLongSwipe = mIsExtendedSwipe && (touchTranslation > longSwipeThreshold);
-            if (isMove && almostLongSwipe) {
-                float deltaX = Math.abs(ev.getX() - mDownPoint.x);
-                float deltaY = Math.abs(ev.getY() - mDownPoint.y);
-                // give priority to horizontal (X) swipe
-                if (deltaX  > (int)((mDisplaySize.x / 4) * 2.5f)) {
-                    mLongSwipeAction.setIsVertical(false);
-                }
-                if (deltaY  > (mDisplaySize.y / 4)) {
-                    mLongSwipeAction.setIsVertical(true);
-                }
-                if (!mPieShowing) {
-                    boolean hCrossed = deltaX > (int) ((mDisplaySize.x / 4) * 2.5f);
-                    boolean vCrossed = deltaY > (mDisplaySize.y / 4);
-                    if (vCrossed && getActionForEdge(true) == LONG_SWIPE_ACTION_PIE) {
-                        if (tryOpenPie(ev, true)) {
-                            return;
-                        }
-                    } else if (hCrossed && getActionForEdge(false) == LONG_SWIPE_ACTION_PIE) {
-                        if (tryOpenPie(ev, false)) {
-                            return;
-                        }
-                    }
-                }
-            }
-            if (isUp && almostLongSwipe) {
-                if (getActionForEdge(mLongSwipeAction.isVertical()) != LONG_SWIPE_ACTION_PIE) {
-                    mLongSwipeAction.run();
-                }
-                mHandler.removeCallbacksAndMessages(null);
-            } else if (isUp || isCancel) {
-                mHandler.removeCallbacksAndMessages(null);
-            }
-
             if (mAllowGesture) {
                 // forward touch
                 displayBackGestureHandler.onMotionEvent(ev);
                 dispatchToBackAnimation(ev);
-                if (mBackAnimation != null && mThresholdCrossed && !mLastFrameThresholdCrossed) {
+                if (mBackAnimation != null && !mWorkbenchBack && mThresholdCrossed
+                        && !mLastFrameThresholdCrossed) {
                     mBackAnimation.onThresholdCrossed();
                 }
             }
@@ -1485,8 +1390,32 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         return isSourceMouseOrTouchpad && isTooltypeMouseOrFinger;
     }
 
+    public boolean onBackButtonTouch(View view, MotionEvent ev) {
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mWorkbenchButton = view.getDisplay() != null
+                    && view.getDisplay().getDisplayId() == Display.DEFAULT_DISPLAY
+                    && mWorkbenchController.get().isOpen();
+            if (mWorkbenchButton) {
+                view.setPressed(true);
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY);
+            }
+        }
+        if (!mWorkbenchButton) {
+            return false;
+        }
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            mWorkbenchButton = false;
+            view.setPressed(false);
+            if (action == MotionEvent.ACTION_UP) {
+                mWorkbenchController.get().back();
+            }
+        }
+        return true;
+    }
+
     private void dispatchToBackAnimation(MotionEvent event) {
-        if (mBackAnimation != null) {
+        if (mBackAnimation != null && !mWorkbenchBack) {
             mBackAnimation.onBackMotion(
                     /* touchX = */ event.getX(),
                     /* touchY = */ event.getY(),
@@ -1496,374 +1425,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         }
     }
 
-    private SwipeRunnable mLongSwipeAction = new SwipeRunnable();
-    private PieOpenRunnable mPieOpenAction = new PieOpenRunnable();
-    private static final int PIE_HOLD_DELAY_EXTRA_MS = 250;
-
-    private class SwipeRunnable implements Runnable {
-        private boolean mIsVertical;
-
-        public void setIsVertical(boolean vertical) {
-            mIsVertical = vertical;
-        }
-
-        public boolean isVertical() {
-            return mIsVertical;
-        }
-
-        @Override
-        public void run() {
-            triggerAction(mIsVertical);
-        }
-    }
-
-    private class PieOpenRunnable implements Runnable {
-        private boolean mIsVertical;
-
-        public void setIsVertical(boolean vertical) {
-            mIsVertical = vertical;
-        }
-
-        @Override
-        public void run() {
-            if (mPieShowing) {
-                return;
-            }
-            int action = getActionForEdge(mIsVertical);
-            if (action != LONG_SWIPE_ACTION_PIE) {
-                return;
-            }
-            openPieFromTrigger(mIsVertical);
-        }
-    }
-
-    private void prepareForAction() {
-        // cancel touch event then trigger the action
-        final long now = SystemClock.uptimeMillis();
-        final MotionEvent ev = MotionEvent.obtain(now, now,
-                MotionEvent.ACTION_CANCEL, 0.0f, 0.0f, 0);
-        ev.setDisplayId(mLastDownEventDisplayId);
-        cancelGesture(ev);
-        ev.recycle();
-        if (mIsEdgeHapticEnabled) {
-            vibrateBack(false /* HEAVY_CLICK */);
-        }
-    }
-
-    private int getActionForEdge(boolean isVertical) {
-        return mIsOnLeftEdge ? (isVertical ? mLeftVerticalSwipeAction : mLeftLongSwipeAction)
-                : (isVertical ? mRightVerticalSwipeAction : mRightLongSwipeAction);
-    }
-
-    private void triggerAction(boolean isVertical) {
-        int action = getActionForEdge(isVertical);
-
-        if (action == 0) return;
-
-        if (action == LONG_SWIPE_ACTION_PIE) {
-            if (!mPieEnabled || mPieShowing) {
-                return;
-            }
-            openPieFromTrigger(isVertical);
-            return;
-        }
-
-        prepareForAction();
-
-        if (action == 4) {
-            launchApp(mContext, mIsOnLeftEdge, isVertical);
-            return;
-        }
-        runAction(action, isVertical);
-    }
-
-    private void runAction(int action, boolean isVertical) {
-        switch (action) {
-            case 0:
-            default:
-                break;
-            case 1:
-                VoltageUtils.launchVoiceSearch(mContext);
-                break;
-            case 2:
-                VoltageUtils.launchCamera(mContext);
-                break;
-            case 3:
-                VoltageUtils.toggleCameraFlash();
-                break;
-            case 5:
-                VoltageUtils.toggleVolumePanel(mContext);
-                break;
-            case 6:
-                VoltageUtils.switchScreenOff(mContext);
-                break;
-            case 7:
-                VoltageUtils.takeScreenshot();
-                break;
-            case 8:
-                VoltageUtils.toggleNotifications();
-                break;
-            case 9:
-                VoltageUtils.toggleQsPanel();
-                break;
-            case 10:
-                VoltageUtils.clearAllNotifications();
-                break;
-            case 11:
-                VoltageUtils.toggleRingerModes(mContext);
-                break;
-            case 12:
-                VoltageUtils.killForegroundApp();
-                break;
-            case 13:
-                VoltageUtils.switchToLastApp(mContext);
-                break;
-            case 14:
-                VoltageUtils.showPowerMenu();
-                break;
-            case 15:
-                VoltageUtils.sendKeycode(mContext, KeyEvent.KEYCODE_APP_SWITCH);
-                break;
-            case 16:
-                VoltageUtils.sendKeycode(mContext, KeyEvent.KEYCODE_FORWARD);
-                break;
-            case 17:
-                VoltageUtils.sendKeycode(mContext, KeyEvent.KEYCODE_MENU);
-                break;
-            case 19:
-                VoltageUtils.openSidebar(mContext);
-                break;
-            case 20:
-                VoltageUtils.launchForegroundAppInFreeform(mContext);
-                break;
-            case 21:
-                VoltageUtils.toggleNirvanaMode(mContext);
-                break;
-            case 22:
-                VoltageUtils.takeRegionScreenshot();
-                break;
-            case 23:
-                VoltageUtils.closeTopFreeform(mContext);
-                break;
-            case 24:
-                VoltageUtils.launchLastAppInFreeform(mContext);
-                break;
-            case 25:
-                VoltageUtils.toggleSleepMode(mContext);
-                break;
-            case 26:
-                VoltageUtils.launchAssist(mContext);
-                break;
-            case 27:
-                VoltageUtils.lockNow();
-                break;
-            case 28:
-                VoltageUtils.clearAllNotificationsAndCollapse();
-                break;
-            case 29:
-                VoltageUtils.toggleDnd(mContext);
-                break;
-            case 30:
-                bubbleForegroundApp();
-                break;
-        }
-    }
-
-    private void bubbleForegroundApp() {
-        try {
-            ActivityManager.RunningTaskInfo task = VoltageUtils.getForegroundTask(mContext);
-            if (task == null || task.topActivity == null) return;
-            if (!mBubbleControllerOptional.isPresent()) return;
-            String pkg = task.topActivity.getPackageName();
-            String cls = task.topActivity.getClassName();
-            Intent intent = new Intent(Intent.ACTION_MAIN);
-            intent.setClassName(pkg, cls);
-            intent.setPackage(pkg);
-            intent.addCategory(Intent.CATEGORY_LAUNCHER);
-            UserHandle user = UserHandle.of(task.userId);
-            BubbleController controller = mBubbleControllerOptional.get();
-            controller.getRemoteCallExecutor().execute(() ->
-                    controller.expandStackAndSelectBubble(intent, user, null, null));
-        } catch (Exception e) {
-        }
-    }
-
-    private boolean tryOpenPie(MotionEvent ev, boolean isVertical) {
-        if (!mPieEnabled || mImeVisible || mPieShowing) {
-            return false;
-        }
-        if (ev.getDisplayId() != mMainDisplayId) {
-            Log.w(TAG, "pie not supported on secondary display");
-            return false;
-        }
-        return openPieAt(pieAnchorX(), mDownPoint.y, isVertical);
-    }
-
-    private float pieAnchorX() {
-        return mIsOnLeftEdge ? 0 : mDisplaySize.x;
-    }
-
-    private void openPieFromTrigger(boolean isVertical) {
-        if (!mPieEnabled || mImeVisible) {
-            return;
-        }
-        openPieAt(pieAnchorX(), mDownPoint.y, isVertical);
-    }
-
-    private boolean openPieAt(float x, float y, boolean isVertical) {
-        if (!mPieEnabled || mImeVisible) {
-            return false;
-        }
-        if (mLastDownEventDisplayId != mMainDisplayId) {
-            Log.w(TAG, "pie not supported on secondary display");
-            return false;
-        }
-        prepareForAction();
-        mPieIsVertical = isVertical;
-        boolean shown = false;
-        try {
-            shown = mPieController.show((int) x, (int) y, mIsOnLeftEdge, isVertical,
-                    mLastDownEventDisplayId, mPieHaptic);
-        } catch (Exception e) {
-            Log.w(TAG, "pie show failed", e);
-            shown = false;
-        }
-        if (!shown) {
-            mPieShowing = false;
-            mHandler.removeCallbacksAndMessages(null);
-            return false;
-        }
-        mPieShowing = true;
-        return true;
-    }
-
-    private void handlePieMotion(MotionEvent ev) {
-        int action = ev.getActionMasked();
-        if (action == MotionEvent.ACTION_MOVE) {
-            try {
-                mPieController.onMotionEvent(ev);
-            } catch (Exception e) {
-                Log.w(TAG, "pie motion failed", e);
-            }
-            return;
-        }
-        if (action == MotionEvent.ACTION_UP) {
-            PieItem launched = null;
-            try {
-                launched = mPieController.dismiss(true);
-            } catch (Exception e) {
-                Log.w(TAG, "pie dismiss failed", e);
-            }
-            mPieShowing = false;
-            mHandler.removeCallbacksAndMessages(null);
-            if (launched != null) {
-                launchPieItem(launched, mPieIsVertical);
-            }
-            return;
-        }
-        if (action == MotionEvent.ACTION_DOWN) {
-            try {
-                mPieController.dismiss(false);
-            } catch (Exception e) {
-                Log.w(TAG, "pie dismiss failed", e);
-            }
-            mPieShowing = false;
-            mHandler.removeCallbacksAndMessages(null);
-            onMotionEvent(ev);
-            return;
-        }
-        try {
-            mPieController.dismiss(false);
-        } catch (Exception e) {
-            Log.w(TAG, "pie dismiss failed", e);
-        }
-        mPieShowing = false;
-        mHandler.removeCallbacksAndMessages(null);
-    }
-
-    private void launchPieItem(PieItem item, boolean isVertical) {
-        if (item == null) {
-            return;
-        }
-        try {
-            if (item.type == PieItem.TYPE_ACTION) {
-                runAction(item.actionId, isVertical);
-                if (mPieHaptic) {
-                    vibrateBack(false);
-                }
-                return;
-            }
-            Intent intent;
-            if (item.type == PieItem.TYPE_ACTIVITY) {
-                intent = new Intent(Intent.ACTION_MAIN);
-                intent.setClassName(item.packageName, item.className);
-            } else {
-                intent = mContext.getPackageManager().getLaunchIntentForPackage(
-                        item.packageName);
-                if (intent == null) {
-                    Log.w(TAG, "pie launch null intent: " + item.toString());
-                    return;
-                }
-            }
-            launchPieIntent(intent);
-            if (mPieHaptic) {
-                vibrateBack(false);
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "pie launch failed: " + item.toString(), e);
-        }
-    }
-
-    private void launchPieIntent(Intent intent) {
-        intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-        ActivityOptions opts = ActivityOptions.makeBasic()
-                .setLaunchDisplayId(mLastDownEventDisplayId);
-        ActivityStarter starter = null;
-        try {
-            starter = mActivityStarterProvider != null ? mActivityStarterProvider.get() : null;
-        } catch (Exception e) {
-            starter = null;
-        }
-        try {
-            KeyguardManager km = mContext.getSystemService(KeyguardManager.class);
-            if (km != null && km.isKeyguardLocked() && starter != null) {
-                starter.startActivityDismissingKeyguard(intent, true, false, false, null, 0,
-                        null, UserHandle.CURRENT);
-                return;
-            }
-        } catch (Exception e) {
-            Log.w(TAG, "keyguard dismiss failed", e);
-        }
-        try {
-            mContext.startActivityAsUser(intent, opts.toBundle(), UserHandle.CURRENT);
-        } catch (Exception e) {
-            Log.w(TAG, "pie start failed", e);
-        }
-    }
-
-    private void launchApp(Context context, boolean leftEdgeApp, boolean isVerticalSwipe) {
-        Intent intent = null;
-        String packageName = Settings.System.getStringForUser(context.getContentResolver(),
-                leftEdgeApp ? (isVerticalSwipe ? Settings.System.LEFT_VERTICAL_BACK_SWIPE_APP_ACTION : Settings.System.LEFT_LONG_BACK_SWIPE_APP_ACTION)
-                : (isVerticalSwipe ? Settings.System.RIGHT_VERTICAL_BACK_SWIPE_APP_ACTION : Settings.System.RIGHT_LONG_BACK_SWIPE_APP_ACTION),
-                UserHandle.USER_CURRENT);
-        String activity = Settings.System.getStringForUser(context.getContentResolver(),
-                leftEdgeApp ? (isVerticalSwipe ? Settings.System.LEFT_VERTICAL_BACK_SWIPE_APP_ACTIVITY_ACTION : Settings.System.LEFT_LONG_BACK_SWIPE_APP_ACTIVITY_ACTION)
-                : (isVerticalSwipe ? Settings.System.RIGHT_VERTICAL_BACK_SWIPE_APP_ACTIVITY_ACTION : Settings.System.RIGHT_LONG_BACK_SWIPE_APP_ACTIVITY_ACTION),
-                UserHandle.USER_CURRENT);
-        boolean launchActivity = activity != null && !TextUtils.equals("NONE", activity);
-        try {
-            if (launchActivity) {
-                intent = new Intent(Intent.ACTION_MAIN);
-                intent.setClassName(packageName, activity);
-            } else {
-                intent = context.getPackageManager().getLaunchIntentForPackage(packageName);
-            }
-            intent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
-            context.startActivity(intent);
-        } catch (Exception e) {}
-    }
-
     private void updateDisabledForQuickstep(Configuration newConfig) {
         int rotation = newConfig.windowConfiguration.getRotation();
         mDisabledForQuickstep = mStartingQuickstepRotation > -1 &&
@@ -1871,15 +1432,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
     }
 
     public void onConfigurationChanged(@NonNull Configuration newConfig) {
-        if (mPieShowing) {
-            try {
-                mPieController.dismiss(false);
-            } catch (Exception e) {
-                Log.w(TAG, "pie dismiss failed", e);
-            }
-            mPieShowing = false;
-            mHandler.removeCallbacksAndMessages(null);
-        }
         if (mStartingQuickstepRotation > -1) {
             updateDisabledForQuickstep(newConfig);
         }
@@ -1903,7 +1455,7 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         }
 
         updateBackAnimationThresholds();
-        updateEdgeHeightValue();
+        updateLongSwipeWidth();
     }
 
     private void updateBackAnimationThresholds() {
@@ -1917,11 +1469,11 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         mBackAnimation.setSwipeThresholds(linearDistance, maxDistance, mNonLinearFactor);
     }
 
-    private boolean sendEvent(int action, int code) {
+    private boolean sendEvent(int action, int code, int flags) {
         long when = SystemClock.uptimeMillis();
         final KeyEvent ev = new KeyEvent(when, when, action, code, 0 /* repeat */,
                 0 /* metaState */, KeyCharacterMap.VIRTUAL_KEYBOARD, 0 /* scancode */,
-                KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY,
+                flags | KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY,
                 InputDevice.SOURCE_KEYBOARD);
 
         ev.setDisplayId(mContext.getDisplay().getDisplayId());
@@ -1932,6 +1484,14 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
     public void setInsets(int leftInset, int rightInset) {
         mLeftInset = leftInset;
         mRightInset = rightInset;
+        mUiThreadContext.getExecutor().execute(this::updateInsets);
+    }
+
+    private void updateInsets() {
+        for (DisplayBackGestureHandler displayBackGestureHandler :
+                mDisplayBackGestureHandlers.values()) {
+            displayBackGestureHandler.setInsets(mLeftInset, mRightInset);
+        }
     }
 
     private void disableNavBarVirtualKeyHapticFeedback() {
@@ -1975,11 +1535,6 @@ public class EdgeBackGestureHandler implements TunerService.Tunable {
         pw.println("  mTrackpadsConnected=" + mTrackpadsConnected.stream().map(
                 String::valueOf).collect(joining()));
         pw.println("  mUsingThreeButtonNav=" + mUsingThreeButtonNav);
-        pw.println("  mPieEnabled=" + mPieEnabled);
-        pw.println("  mPieHaptic=" + mPieHaptic);
-        pw.println("  mPieShowing=" + mPieShowing);
-        mPieRepository.dump(pw);
-        mPieController.dump("  ", pw);
         pw.println("  mDisplayBackGestureHandlers:");
         for (Map.Entry<Integer, DisplayBackGestureHandler> displayBackGestureHandlers :
                 mDisplayBackGestureHandlers.entrySet()) {

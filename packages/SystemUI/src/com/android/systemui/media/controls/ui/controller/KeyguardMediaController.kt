@@ -16,6 +16,8 @@
 
 package com.android.systemui.media.controls.ui.controller
 
+import com.android.systemui.rr.nowbar.NowBarSettings
+import kotlinx.coroutines.flow.merge
 import android.content.Context
 import android.content.res.Configuration
 import android.os.UserHandle
@@ -24,6 +26,8 @@ import android.util.MathUtils
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.VisibleForTesting
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,6 +39,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.android.compose.theme.PlatformTheme
 import com.android.systemui.Dumpable
 import com.android.systemui.classifier.Classifier
 import com.android.systemui.dagger.SysUISingleton
@@ -48,6 +53,7 @@ import com.android.systemui.media.controls.ui.view.MediaHost
 import com.android.systemui.media.controls.ui.view.MediaHostState
 import com.android.systemui.media.dagger.MediaModule
 import com.android.systemui.media.remedia.shared.flag.MediaControlsInComposeFlag
+import com.android.systemui.media.remedia.ui.compose.LocalMediaOnLockscreen
 import com.android.systemui.media.remedia.ui.compose.Media
 import com.android.systemui.media.remedia.ui.compose.MediaPresentationStyle
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
@@ -55,9 +61,12 @@ import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
 import com.android.systemui.media.remedia.ui.viewmodel.MediaFalsingSystem
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.plugins.statusbar.StatusBarStateController
+import com.android.systemui.qs.panels.data.repository.QsStyleRepository
+import com.android.systemui.qs.panels.shared.model.LocalQsStyle
 import com.android.systemui.res.R
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shade.ShadeDisplayAware
+import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.StatusBarState
 import com.android.systemui.statusbar.SysuiStatusBarStateController
 import com.android.systemui.statusbar.notification.stack.MediaContainerView
@@ -70,6 +79,7 @@ import com.android.systemui.util.println
 import com.android.systemui.util.settings.SecureSettings
 import com.android.systemui.util.settings.SettingsProxyExt.observerFlow
 import com.android.systemui.util.withIncreasedIndent
+import dagger.Lazy
 import java.io.PrintWriter
 import javax.inject.Inject
 import javax.inject.Named
@@ -107,6 +117,8 @@ constructor(
     private val mediaCarouselInteractor: MediaCarouselInteractor,
     private val falsingSystem: MediaFalsingSystem,
     private val secureSettings: SecureSettings,
+    private val qsStyleRepository: QsStyleRepository,
+    private val shadeInteractor: Lazy<ShadeInteractor>,
 ) : Dumpable {
     private var lastUsedStatusBarState = -1
 
@@ -161,8 +173,9 @@ constructor(
                         mediaCarouselInteractor.allowMediaOnLockscreen,
                         mediaCarouselInteractor.hasActiveMedia,
                         mediaCarouselInteractor.isOnLockscreen,
-                    ) { allowMediaOnLockscreen, activeMedia, isOnLockscreen ->
-                        if (allowMediaOnLockscreen && isOnLockscreen) {
+                        nowBarHidesMedia(),
+                    ) { allowMediaOnLockscreen, activeMedia, isOnLockscreen, nowBar ->
+                        if (allowMediaOnLockscreen && isOnLockscreen && !nowBar) {
                             activeMedia
                         } else {
                             false
@@ -200,29 +213,50 @@ constructor(
                     (1f - (fullShadeTransitionProgress / 0.25f)).coerceIn(0f, 1f)
                 }
             }
-            Media(
-                viewModelFactory = mediaViewModelFactory,
-                presentationStyle = MediaPresentationStyle.Default,
-                behavior =
-                    MediaUiBehavior(
-                        carouselVisibility = MediaCarouselVisibility.WhenAnyCardIsActive,
-                        isCarouselScrollFalseTouch = {
-                            falsingSystem.isFalseTouch(Classifier.MEDIA_CAROUSEL_SWIPE)
-                        },
-                    ),
-                onDismissed = { mediaCarouselInteractor.onSwipeToDismiss() },
-                modifier = Modifier.graphicsLayer { alpha = transitionAlpha },
-                visible = { visible },
-                location = Media.Location.LOCKSCREEN,
-            )
+            // QS pulled down over the lock screen has its own card, so fade this one out.
+            val qsExpansion = remember { shadeInteractor.get().qsExpansion }.collectAsState()
+            val style by qsStyleRepository.lockscreenMediaStyle.collectAsState()
+            PlatformTheme(isDarkTheme = true) {
+                CompositionLocalProvider(
+                    LocalQsStyle provides style,
+                    LocalMediaOnLockscreen provides true,
+                ) {
+                    Media(
+                        viewModelFactory = mediaViewModelFactory,
+                        presentationStyle = MediaPresentationStyle.Default,
+                        behavior =
+                            MediaUiBehavior(
+                                carouselVisibility = MediaCarouselVisibility.WhenAnyCardIsActive,
+                                isCarouselScrollFalseTouch = {
+                                    falsingSystem.isFalseTouch(Classifier.MEDIA_CAROUSEL_SWIPE)
+                                },
+                            ),
+                        onDismissed = { mediaCarouselInteractor.onSwipeToDismiss() },
+                        modifier =
+                            Modifier.graphicsLayer {
+                                alpha =
+                                    minOf(
+                                        transitionAlpha,
+                                        (1f - qsExpansion.value / 0.25f).coerceIn(0f, 1f),
+                                    )
+                            },
+                        visible = { visible },
+                        location = Media.Location.LOCKSCREEN,
+                    )
+                }
+            }
         }
     }
 
     @VisibleForTesting
     fun listenForLockscreenSettingChanges(scope: CoroutineScope): Job {
         return scope.launch {
-            secureSettings
-                .observerFlow(UserHandle.USER_ALL, Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN)
+            merge(
+                    secureSettings.observerFlow(
+                        UserHandle.USER_ALL, Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN
+                    ),
+                    NowBarSettings.lockscreenMediaChanges(context),
+                )
                 // query to get initial value
                 .onStart { emit(Unit) }
                 .map { getMediaLockScreenSetting() }
@@ -235,13 +269,24 @@ constructor(
         }
     }
 
+    /**
+     * RR: with music in the Now Bar, the player leaves the lock screen. Only here: the shared
+     * lock screen setting also hides QS media while locked.
+     */
+    private fun nowBarHidesMedia() =
+        NowBarSettings.lockscreenMediaChanges(context)
+            .onStart { emit(Unit) }
+            .map { NowBarSettings.hidesLockscreenMedia(context) }
+            .distinctUntilChanged()
+            .flowOn(backgroundDispatcher)
+
     private suspend fun getMediaLockScreenSetting(): Boolean {
         return withContext(backgroundDispatcher) {
             secureSettings.getBoolForUser(
                 Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN,
                 true,
                 UserHandle.USER_CURRENT,
-            )
+            ) && !NowBarSettings.hidesLockscreenMedia(context)
         }
     }
 
@@ -376,14 +421,13 @@ constructor(
             } else {
                 mediaHost.visible && allowMediaPlayerOnLockScreen
             }
+        // RR: bypass hides the whole notification stack on the lock screen, the player included,
+        // so the layout drops it while there is media to show. Face unlock still skips.
+        bypassController.lockscreenMediaActive = isMediaHostVisible
         val isBypassNotEnabled = !bypassController.bypassEnabled
         val useSplitShade = useSplitShade
         val shouldBeVisibleForSplitShade = shouldBeVisibleForSplitShade()
-        visible =
-            isMediaHostVisible &&
-                isBypassNotEnabled &&
-                keyguardOrUserSwitcher &&
-                shouldBeVisibleForSplitShade
+        visible = isMediaHostVisible && keyguardOrUserSwitcher && shouldBeVisibleForSplitShade
         logger.logRefreshMediaPosition(
             reason = reason,
             visible = visible,

@@ -24,7 +24,8 @@ class MediaSessionManager private constructor() {
 
     interface MediaDataListener {
         fun onPlaybackStateChanged(state: Int) {}
-        fun onAlbumArtChanged(drawable: Drawable) {}
+        fun onAlbumArtChanged(drawable: Drawable?) {}
+        fun onAppIconChanged(drawable: Drawable) {}
         fun onMediaColorsChanged(color: Int) {}
         fun onMetadataChanged(track: String, artist: String) {}
     }
@@ -36,6 +37,9 @@ class MediaSessionManager private constructor() {
 
     @Volatile
     private var currentAlbumArt: Drawable? = null
+
+    @Volatile
+    private var currentAppIcon: Drawable? = null
 
     @Volatile
     private var currentMediaColor: Int? = null
@@ -56,13 +60,29 @@ class MediaSessionManager private constructor() {
             if (it === listener) {
                 it.onPlaybackStateChanged(currentPlaybackState)
                 it.onMetadataChanged(trackTitle, artist)
-                currentAlbumArt?.let { art -> it.onAlbumArtChanged(art) }
+                it.onAlbumArtChanged(currentAlbumArt)
+                currentAppIcon?.let { icon -> it.onAppIconChanged(icon) }
                 currentMediaColor?.let { color -> it.onMediaColorsChanged(color) }
             }
         }
     }
 
     fun removeListener(listener: MediaDataListener) = listenerManager.removeListener(listener)
+
+    val hasListeners: Boolean
+        get() = !listenerManager.isEmpty()
+
+    fun setOnListenersChanged(onChange: (() -> Unit)?) =
+        listenerManager.setLifecycleCallbacks(onChange, onChange)
+
+    fun clear() {
+        currentPlaybackState = PlaybackState.STATE_NONE
+        currentAlbumArt = null
+        currentAppIcon = null
+        currentMediaColor = null
+        trackTitle = "Unknown"
+        artist = "Unknown"
+    }
 
     fun onPlaybackStateChanged(state: Int) {
         if (currentPlaybackState != state) {
@@ -71,9 +91,15 @@ class MediaSessionManager private constructor() {
         }
     }
 
-    fun onAlbumArtChanged(drawable: Drawable) {
+    fun onAlbumArtChanged(drawable: Drawable?) {
+        if (currentAlbumArt === drawable) return
         currentAlbumArt = drawable
         listenerManager.notifyOnBackground { it.onAlbumArtChanged(drawable) }
+    }
+
+    fun onAppIconChanged(drawable: Drawable) {
+        currentAppIcon = drawable
+        listenerManager.notifyOnBackground { it.onAppIconChanged(drawable) }
     }
 
     fun onMediaColorsChanged(color: Int) {

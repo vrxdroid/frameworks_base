@@ -54,6 +54,7 @@ public class AODTile extends QSTileImpl<BooleanState> implements
 
     @Nullable
     private Icon mIcon = null;
+
     private final BatteryController mBatteryController;
 
     private final UserSettingObserver mSetting;
@@ -146,13 +147,12 @@ public class AODTile extends QSTileImpl<BooleanState> implements
     protected void handleUpdateState(BooleanState state, Object arg) {
         final int value = arg instanceof Integer ? (Integer) arg : mSetting.getValue();
         final boolean enable = value != 0;
-        state.value = enable;
-        state.label = mContext.getString(R.string.quick_settings_aod_label);
         if (mIcon == null) {
-            mIcon = maybeLoadResourceIcon(
-                    R.drawable.ic_qs_aod);
+            mIcon = maybeLoadResourceIcon(R.drawable.ic_qs_aod);
         }
         state.icon = mIcon;
+        state.value = enable;
+        state.label = mContext.getString(R.string.quick_settings_aod_label);
         state.hasLongClickEffect = false;
         if (mBatteryController.isAodPowerSave()) {
             state.state = Tile.STATE_UNAVAILABLE;

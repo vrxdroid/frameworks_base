@@ -157,18 +157,6 @@ fun CaptureSettingsMenu(viewModel: PreCaptureToolbarViewModel, screenRecordingSe
                     resId = R.drawable.ic_sr_quality,
                     contentDescription = null,
                 )
-            val storageIcon by
-                loadIcon(
-                    viewModel = viewModel,
-                    resId = R.drawable.ic_storage,
-                    contentDescription = null,
-                )
-            val hevcIcon by
-                loadIcon(
-                    viewModel = viewModel,
-                    resId = R.drawable.ic_hevc,
-                    contentDescription = null,
-                )
 
             SettingsMenuItem(
                 text = stringResource(R.string.screenrecord_lowquality_label),
@@ -177,6 +165,14 @@ fun CaptureSettingsMenu(viewModel: PreCaptureToolbarViewModel, screenRecordingSe
                 onCheckedChange = { recordParameters.setLowQuality(it) },
                 enabled = screenRecordingSelected,
             )
+
+            val storageIcon by
+                loadIcon(
+                    viewModel = viewModel,
+                    resId = R.drawable.ic_storage,
+                    contentDescription = null,
+                )
+
             SettingsMenuItem(
                 text = stringResource(R.string.screenrecord_longer_timeout_switch_label),
                 leadingIcon = storageIcon,
@@ -184,7 +180,15 @@ fun CaptureSettingsMenu(viewModel: PreCaptureToolbarViewModel, screenRecordingSe
                 onCheckedChange = { recordParameters.setLongerDuration(it) },
                 enabled = screenRecordingSelected,
             )
+
             if (hasHevcHwEncoder()) {
+                val hevcIcon by
+                    loadIcon(
+                        viewModel = viewModel,
+                        resId = R.drawable.ic_hevc,
+                        contentDescription = null,
+                    )
+
                 SettingsMenuItem(
                     text = stringResource(R.string.screenrecord_hevc_switch_label),
                     leadingIcon = hevcIcon,

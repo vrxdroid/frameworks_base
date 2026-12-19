@@ -31,12 +31,12 @@ import android.graphics.Rect
 import android.net.Uri
 import android.os.Handler
 import android.os.UserHandle
+import android.provider.Settings
 import android.provider.Settings.Secure.LOCK_SCREEN_ALLOW_PRIVATE_NOTIFICATIONS
 import android.provider.Settings.Secure.LOCK_SCREEN_SHOW_NOTIFICATIONS
-import android.provider.Settings.Secure.LOCKSCREEN_SMARTSPACE_ENABLED
-import android.provider.Settings.System.LOCKSCREEN_WEATHER_ENABLED
-import android.provider.Settings.System.LOCKSCREEN_WEATHER_STYLE
+import android.provider.Settings.Secure.LOCK_SCREEN_WEATHER_ENABLED
 import android.provider.Settings.Secure.MEDIA_CONTROLS_LOCK_SCREEN
+import android.provider.Settings.System.LOCKSCREEN_WEATHER_ENABLED
 import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.View
@@ -108,6 +108,7 @@ constructor(
     private val deviceProvisionedController: DeviceProvisionedController,
     private val bypassController: KeyguardBypassController,
     private val keyguardUpdateMonitor: KeyguardUpdateMonitor,
+    private val clockRegistry: com.android.systemui.shared.clocks.ClockRegistry,
     private val smartspaceViewModelFactory: SmartspaceViewModel.Factory,
     dumpManager: DumpManager,
     private val execution: Execution,
@@ -324,12 +325,22 @@ constructor(
         dumpManager.registerDumpable(this)
     }
 
+    val isDateWeatherDecoupled: Boolean = datePlugin != null && weatherPlugin != null
+
+    val isCustomClockEnabled: Boolean
+        get() {
+            val customClock =
+                secureSettings.getIntForUser(Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE, 0, userTracker.userId) !=
+                    0
+            return customClock
+        }
+
     val isWeatherEnabled: Boolean
         get() {
             val showWeather =
-                secureSettings.getIntForUser(LOCKSCREEN_SMARTSPACE_ENABLED, 1, userTracker.userId) ==
-                    0
-            return showWeather
+                secureSettings.getIntForUser(LOCK_SCREEN_WEATHER_ENABLED, 1, userTracker.userId) ==
+                    1
+            return showWeather && !isCustomClockEnabled
         }
 
     val isOmniWeatherEnabled: Boolean
@@ -340,14 +351,8 @@ constructor(
                     0,
                     userTracker.userId,
                 ) == 1
-            return showCustomWeather && !isWeatherEnabled
+            return showCustomWeather && !isWeatherEnabled && !isCustomClockEnabled
         }
-
-    val isOmniWeatherModern: Boolean
-        get() = isOmniWeatherEnabled &&
-            systemSettings.getIntForUser(
-                LOCKSCREEN_WEATHER_STYLE, 0, userTracker.userId,
-            ) == 1
 
     val isEnabled: Boolean
         get() = plugin != null && isWeatherEnabled
@@ -362,8 +367,9 @@ constructor(
         execution.assertIsMainThread()
 
         if (!isEnabled) {
-            return null
+            throw RuntimeException("Cannot build view when not enabled")
         }
+        if (isLargeClock && clockRegistry.currentClockId == "DIGITAL_CLOCK_WEATHER") return null
 
         val view =
             buildView(
@@ -382,8 +388,9 @@ constructor(
         execution.assertIsMainThread()
 
         if (!isEnabled) {
-            return null
+            throw RuntimeException("Cannot build view when not enabled")
         }
+        if (isLargeClock && clockRegistry.currentClockId == "DIGITAL_CLOCK_WEATHER") return null
 
         val view =
             buildView(

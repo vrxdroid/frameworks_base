@@ -24,9 +24,18 @@ import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.media.controls.ui.controller.MediaHierarchyManager.Companion.LOCATION_QQS
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCarouselVisibility
+import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
+import com.android.systemui.qs.panels.data.repository.QsStyleRepository
 import com.android.systemui.qs.panels.domain.interactor.QuickQuickSettingsRowInteractor
+import com.android.systemui.qs.panels.shared.model.QsModules
+import com.android.systemui.qs.panels.shared.model.cellsOf
 import com.android.systemui.qs.panels.shared.model.SizedTileImpl
-import com.android.systemui.qs.panels.shared.model.splitInRowsSequence
+import com.android.systemui.qs.panels.shared.model.TileCells
+import com.android.systemui.qs.panels.shared.model.TilePlacement
+import com.android.systemui.qs.panels.shared.model.packTiles
+import com.android.systemui.qs.panels.shared.model.pageTiles
+import com.android.systemui.qs.panels.shared.model.paginateTiles
+import com.android.systemui.qs.panels.shared.model.placeTiles
 import com.android.systemui.qs.pipeline.domain.interactor.CurrentTilesInteractor
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import dagger.assisted.AssistedFactory
@@ -44,7 +53,13 @@ constructor(
     val squishinessViewModel: TileSquishinessViewModel,
     iconTilesViewModel: IconTilesViewModel,
     val tileHapticsViewModelFactory: TileHapticsViewModel.Factory,
+    qsStyleRepository: QsStyleRepository,
+    val mediaViewModelFactory: MediaViewModel.Factory,
 ) : HydratedActivatable() {
+
+    private val style by qsStyleRepository.style.hydratedStateOf()
+
+    private val tweaks by qsStyleRepository.tweaks.hydratedStateOf()
 
     private val qsColumnsViewModel = qsColumnsViewModelFactory.create(LOCATION_QQS, mediaUiBehavior)
     private val mediaInRowViewModel =
@@ -74,9 +89,49 @@ constructor(
     private val currentTiles by tilesInteractor.currentTiles.hydratedStateOf()
 
     val tileViewModels by derivedStateOf {
-        currentTiles
-            .map { SizedTileImpl(TileViewModel(it.tile, it.spec, it.expandable), it.spec.width()) }
-            .let { splitInRowsSequence(it, columns).take(rows).toList().flatten() }
+        placedTiles(Int.MAX_VALUE).map { SizedTileImpl(it.tile, it.place.columns) }
+    }
+
+    data class PlacedTile(val tile: TileViewModel, val place: TilePlacement, val cut: Boolean)
+
+    fun placedTiles(pageRows: Int): List<PlacedTile> {
+        val shown =
+            currentTiles.filter { QsModules[it.spec.spec]?.isInGrid(tweaks, style) != false }
+        val cells = shown.map { it.spec.cells() }
+        val places =
+            if (tweaks.freePlacement && !qsColumnsViewModel.landscape) {
+                placeTiles(cells, shown.map { tweaks.tiles[it.spec.spec]?.slot }, columns)
+            } else {
+                null
+            }
+        val pages =
+            if (places != null) {
+                pageTiles(places, pageRows)
+            } else {
+                paginateTiles(cells, columns, pageRows)
+            }
+        val page = pages.firstOrNull() ?: return emptyList()
+        var pageCells = page.map { cells[it] }
+        val first = pageCells.firstOrNull() ?: return emptyList()
+        if (rows > 1 && page.size > 1 && first.columns >= columns && first.rows >= rows) {
+            pageCells = listOf(first.copy(rows = 1)) + pageCells.drop(1)
+        }
+        val placed =
+            if (places != null) {
+                placeTiles(pageCells, page.map { places[it].slot }, columns)
+            } else {
+                packTiles(pageCells, columns)
+            }
+        return placed.mapIndexedNotNull { index, place ->
+            if (place.row >= rows) return@mapIndexedNotNull null
+            val tile = shown[page[index]]
+            val kept = place.rows.coerceAtMost(rows - place.row)
+            PlacedTile(
+                TileViewModel(tile.tile, tile.spec, tile.expandable),
+                place.copy(rows = kept),
+                cut = kept < cells[page[index]].rows,
+            )
+        }
     }
 
     override suspend fun onActivated() {
@@ -91,7 +146,8 @@ constructor(
         fun create(): QuickQuickSettingsViewModel
     }
 
-    private fun TileSpec.width(): Int = if (largeTiles.contains(this)) largeTilesSpan else 1
+    private fun TileSpec.cells(): TileCells =
+        tweaks.cellsOf(spec, style, largeTiles.contains(this), largeTilesSpan, columns)
 
     companion object {
         /** Behavior of the media carousel in quick quick settings */

@@ -18,6 +18,8 @@ package com.android.systemui.globalactions;
 
 import static android.view.ViewGroup.LayoutParams.MATCH_PARENT;
 import static android.view.ViewGroup.LayoutParams.WRAP_CONTENT;
+import static android.view.WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM;
+import static android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
 import static android.view.WindowManager.LayoutParams.TYPE_STATUS_BAR_SUB_PANEL;
 import static android.view.WindowManager.ScreenshotSource.SCREENSHOT_GLOBAL_ACTIONS;
 import static android.view.WindowManager.TAKE_SCREENSHOT_FULLSCREEN;
@@ -26,6 +28,7 @@ import static android.view.WindowManager.TAKE_SCREENSHOT_SELECTED_REGION;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.SOME_AUTH_REQUIRED_AFTER_USER_REQUEST;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_NOT_REQUIRED;
 import static com.android.internal.widget.LockPatternUtils.StrongAuthTracker.STRONG_AUTH_REQUIRED_AFTER_USER_LOCKDOWN;
+import static com.android.systemui.shared.system.BlurUtils.isVolumeAndPowerBlurEnabled;
 import static com.android.systemui.util.kotlin.JavaAdapterKt.collectFlow;
 
 import android.animation.Animator;
@@ -62,13 +65,14 @@ import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
 import android.media.AudioManager;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Message;
 import android.os.PowerManager;
-import android.os.Process;
 import android.os.RemoteException;
 import android.os.SystemClock;
 import android.os.SystemProperties;
@@ -123,6 +127,7 @@ import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
 import com.android.internal.util.EmergencyAffordanceManager;
 import com.android.internal.util.ScreenshotHelper;
 import com.android.internal.util.UserIcons;
+import com.android.internal.util.catalyxx.GlassSettings;
 import com.android.internal.widget.LockPatternUtils;
 import com.android.keyguard.KeyguardUpdateMonitor;
 import com.android.systemui.Flags;
@@ -132,6 +137,9 @@ import com.android.systemui.animation.DialogCuj;
 import com.android.systemui.animation.DialogTransitionAnimator;
 import com.android.systemui.animation.Expandable;
 import com.android.systemui.animation.TransitionAnimator;
+import com.android.systemui.glass.ui.OwnGlass;
+import com.android.systemui.glass.ui.OwnGlassMorph;
+import com.android.systemui.glass.ui.OwnGlassMorphOrigin;
 import com.android.systemui.broadcast.BroadcastDispatcher;
 import com.android.systemui.broadcast.BroadcastSender;
 import com.android.systemui.colorextraction.SysuiColorExtractor;
@@ -155,7 +163,6 @@ import com.android.systemui.scrim.ScrimDrawable;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.shade.ShadeController;
 import com.android.systemui.shade.ShadeDisplayAware;
-import com.android.systemui.statusbar.BlurUtils;
 import com.android.systemui.statusbar.VibratorHelper;
 import com.android.systemui.statusbar.phone.DialogDelegate;
 import com.android.systemui.statusbar.phone.LightBarController;
@@ -179,8 +186,10 @@ import dagger.assisted.Assisted;
 import dagger.assisted.AssistedFactory;
 import dagger.assisted.AssistedInject;
 
-import com.android.internal.custom.app.LineageGlobalActions;
-import com.android.internal.util.voltage.PowerMenuUtils;
+import lineageos.app.LineageGlobalActions;
+import lineageos.providers.LineageSettings;
+
+import org.lineageos.internal.util.PowerMenuUtils;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -221,7 +230,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     private static final String RESTART_ACTION_KEY_RESTART_BOOTLOADER = "restart_bootloader";
     private static final String RESTART_ACTION_KEY_RESTART_DOWNLOAD = "restart_download";
     private static final String RESTART_ACTION_KEY_RESTART_FASTBOOT = "restart_fastboot";
-    private static final String RESTART_ACTION_KEY_RESTART_SYSTEMUI = "restart_systemui";
 
     // See NotificationManagerService#scheduleDurationReachedLocked
     private static final long TOAST_FADE_TIME = 333;
@@ -317,6 +325,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     final ArrayList<Action> mPowerItems = new ArrayList<>();
     @VisibleForTesting
     final ArrayList<Action> mRestartItems = new ArrayList<>();
+    /** Power off and Restart, shown as the hero card buttons instead of tiles. */
+    @Nullable
+    private Action mHeroPower;
+    @Nullable
+    private Action mHeroRestart;
     @VisibleForTesting
     final ArrayList<Action> mUsersItems = new ArrayList<>();
 
@@ -575,7 +588,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         mLineageGlobalActions = LineageGlobalActions.getInstance(mContext);
         mActions = loadPowerMenuActions();
         mContext.getContentResolver().registerContentObserver(
-                Settings.Secure.getUriFor(Settings.Secure.POWER_MENU_ACTIONS),
+                LineageSettings.Secure.getUriFor(LineageSettings.Secure.POWER_MENU_ACTIONS),
                 false, mPowerMenuActionsObserver);
 
         mConfigurationController.addCallback(this);
@@ -675,6 +688,25 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         SystemUIDialog dialog = createDialog(displayId);
         prepareDialog();
 
+        WindowManager.LayoutParams attrs = dialog.getWindow().getAttributes();
+        attrs.setTitle("GlobalActionsDialogLite");
+        attrs.layoutInDisplayCutoutMode = LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS;
+        if (isVolumeAndPowerBlurEnabled(mContext, GlassSettings.PLACE_POWER_MENU)
+                && mTranslucentPowerMenu
+                // With Catalyxx glass's curved rim the panel is the glass, and the screen behind
+                // is only dimmed unless asked, so the rim has something sharp to bend
+                && GlassSettings.blursBehindPowerMenu(mContext.getContentResolver())) {
+            attrs.flags |= WindowManager.LayoutParams.FLAG_BLUR_BEHIND;
+            attrs.setBlurBehindRadius(GlassSettings.scaleBlurRadius(
+                    mContext.getResources().getDimensionPixelSize(
+                            com.android.systemui.res.R.dimen.global_actions_blur_radius),
+                    GlassSettings.blurScale(mContext.getContentResolver(),
+                            GlassSettings.PLACE_POWER_MENU)));
+        }
+        dialog.getWindow().setAttributes(attrs);
+        // Don't acquire soft keyboard focus, to avoid destroying state when capturing bugreports
+        dialog.getWindow().addFlags(FLAG_ALT_FOCUSABLE_IM);
+
         mUserTracker.addCallback(mOnUserSwitched, mBackgroundExecutor);
         mDelegate.show(expandable);
         mWindowManagerFuncs.onGlobalActionsShown();
@@ -731,7 +763,8 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
     @VisibleForTesting
     String[] getRestartActions() {
-        return mResources.getStringArray(R.array.config_restartActionsList);
+        return mResources.getStringArray(
+                org.lineageos.platform.internal.R.array.config_restartActionsList);
     }
 
     @VisibleForTesting
@@ -770,18 +803,14 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         RestartBootloaderAction blAction = new RestartBootloaderAction();
         RestartDownloadAction dlAction = new RestartDownloadAction();
         RestartFastbootAction fbAction = new RestartFastbootAction();
-        RestartSystemUIAction sysuiAction = new RestartSystemUIAction();
         ArraySet<String> addedRestartKeys = new ArraySet<>();
         List<Action> tempActions = new ArrayList<>();
         CurrentUserProvider currentUser = new CurrentUserProvider();
         final UserInfo currentUserInfo = currentUser.get();
 
-        // Make sure emergency affordance action is first
+        // The emergency affordance replaces the emergency dialer action
         boolean handledEmergencyAffordance = false;
-        // make sure emergency affordance action is first, if needed
-        boolean showEmergencyAffordance = actionTypes.contains(GlobalActionType.EMERGENCY);
-        if (showEmergencyAffordance &&
-                mEmergencyAffordanceManager.needsEmergencyAffordance()) {
+        if (mEmergencyAffordanceManager.needsEmergencyAffordance()) {
             addIfShouldShowAction(tempActions, new EmergencyAffordanceAction());
             handledEmergencyAffordance = true;
         }
@@ -800,11 +829,8 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 addIfShouldShowAction(mRestartItems, dlAction);
             } else if (RESTART_ACTION_KEY_RESTART_FASTBOOT.equals(actionKey)) {
                 addIfShouldShowAction(mRestartItems, fbAction);
-            } else if (RESTART_ACTION_KEY_RESTART_SYSTEMUI.equals(actionKey)) {
-                addIfShouldShowAction(mRestartItems, sysuiAction);
             }
         }
-
         for (int i = 0; i < actionTypes.size(); i++) {
             GlobalActionType actionType = actionTypes.get(i);
             switch (actionType) {
@@ -892,24 +918,22 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             }
         }
 
-        // replace power and restart with a single power options action, if needed
-        if (tempActions.contains(shutdownAction) && tempActions.contains(restartAction)
-                && tempActions.size() > getMaxShownPowerItems()) {
-            // transfer shutdown and restart to their own list of power actions
-            int powerOptionsIndex = Math.min(tempActions.indexOf(restartAction),
-                    tempActions.indexOf(shutdownAction));
-            tempActions.remove(shutdownAction);
-            tempActions.remove(restartAction);
-            mPowerItems.add(shutdownAction);
-            mPowerItems.add(restartAction);
-
-            // add the PowerOptionsAction after Emergency, if present
-            tempActions.add(powerOptionsIndex, new PowerOptionsAction());
+        // Power off and Restart live on the hero card. Emergency goes last, full width, and never
+        // into the overflow.
+        mHeroPower = tempActions.remove(shutdownAction) ? shutdownAction : null;
+        mHeroRestart = tempActions.remove(restartAction) ? restartAction : null;
+        List<Action> emergency = new ArrayList<>();
+        for (Action action : tempActions) {
+            if (action instanceof EmergencyAction) {
+                emergency.add(action);
+            }
         }
+        tempActions.removeAll(emergency);
 
         for (int i = 0; i < tempActions.size(); i++) {
             addActionItem(tempActions.get(i));
         }
+        mItems.addAll(emergency);
     }
 
     private void onRefresh() {
@@ -1010,7 +1034,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     }
 
     private boolean shouldDisplayBugReport(@Nullable UserInfo user) {
-        return false;
+        return user != null && user.isAdmin()
+                && mSecureSettings.getIntForUser(Settings.Secure.BUGREPORT_IN_POWER_MENU, 0,
+                user.id) != 0;
     }
 
     @Override
@@ -1021,22 +1047,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             mSmallestScreenWidthDp = newConfig.smallestScreenWidthDp;
             mOrientation = newConfig.orientation;
             mDelegate.refreshDialog();
-        }
-    }
-
-    private boolean rebootAction(boolean safeMode) {
-        return rebootAction(safeMode, null);
-    }
-
-    private boolean rebootAction(boolean safeMode, String reason) {
-        if (mKeyguardStateController.isMethodSecure() && mKeyguardStateController.isShowing()) {
-            mActivityStarter.postQSRunnableDismissingKeyguard(() -> {
-                mWindowManagerFuncs.reboot(safeMode, reason);
-            });
-            return true;
-        } else {
-            mWindowManagerFuncs.reboot(safeMode, reason);
-            return true;
         }
     }
 
@@ -1094,7 +1104,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             mUiEventLogger.log(GlobalActionsEvent.GA_SHUTDOWN_LONG_PRESS);
             if (!mUserManager.hasUserRestrictionForUser(UserManager.DISALLOW_SAFE_BOOT,
                     mUserTracker.getUserHandle())) {
-                rebootAction(true);
+                mWindowManagerFuncs.reboot(true, null);
                 return true;
             }
             return false;
@@ -1119,13 +1129,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             }
             mUiEventLogger.log(GlobalActionsEvent.GA_SHUTDOWN_PRESS);
             // shutdown by making sure radio and power are handled accordingly.
-            if (mKeyguardStateController.isMethodSecure() && mKeyguardStateController.isShowing()) {
-                  mActivityStarter.postQSRunnableDismissingKeyguard(() -> {
-                    mWindowManagerFuncs.shutdown();
-                });
-            } else {
-                mWindowManagerFuncs.shutdown();
-            }
+            mWindowManagerFuncs.shutdown();
         }
     }
 
@@ -1139,16 +1143,22 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         public View create(
                 Context context, View convertView, ViewGroup parent, LayoutInflater inflater) {
             View v = super.create(context, convertView, parent, inflater);
-            int textColor = getEmergencyTextColor(context);
-            int iconColor = getEmergencyIconColor(context);
-            int backgroundColor = getEmergencyBackgroundColor(context);
+            ViewGroup.LayoutParams lp = v.getLayoutParams();
+            if (lp != null) {
+                lp.width = context.getResources().getDimensionPixelSize(
+                        com.android.systemui.res.R.dimen.rr_power_tile_wide_width);
+                v.setLayoutParams(lp);
+            }
             TextView messageView = v.findViewById(R.id.message);
-            messageView.setTextColor(textColor);
+            messageView.setTextColor(context.getColor(R.color.materialColorOnErrorContainer));
             messageView.setSelected(true); // necessary for marquee to work
             ImageView icon = v.findViewById(R.id.icon);
-            icon.getDrawable().setTint(iconColor);
-            icon.setBackgroundTintList(ColorStateList.valueOf(backgroundColor));
-            v.setBackgroundTintList(ColorStateList.valueOf(backgroundColor));
+            icon.setImageTintList(ColorStateList.valueOf(
+                    context.getColor(R.color.materialColorOnError)));
+            icon.setBackgroundTintList(ColorStateList.valueOf(
+                    context.getColor(R.color.materialColorError)));
+            v.setBackgroundTintList(ColorStateList.valueOf(
+                    context.getColor(R.color.materialColorErrorContainer)));
             return v;
         }
 
@@ -1161,22 +1171,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         public boolean showBeforeProvisioning() {
             return true;
         }
-    }
-
-    private int getEmergencyTextColor(Context context) {
-        return context.getResources().getColor(R.color.materialColorOnSurface);
-    }
-
-    private int getEmergencyIconColor(Context context) {
-        return context.getResources()
-                .getColor(com.android.systemui.res.R.color.global_actions_lite_emergency_icon);
-
-    }
-
-    private int getEmergencyBackgroundColor(Context context) {
-        return context.getResources().getColor(
-                com.android.systemui.res.R.color.global_actions_lite_emergency_background
-        );
     }
 
     private class EmergencyAffordanceAction extends EmergencyAction {
@@ -1221,7 +1215,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
     final class RestartAction extends SinglePressAction implements LongPressAction {
         RestartAction() {
             super(com.android.systemui.res.R.drawable.ic_global_actions_restart,
-                    R.string.global_action_restart);
+                    shouldShowRestartSubmenu()
+                            ? com.android.systemui.res.R.string.global_action_restart_more
+                            : R.string.global_action_restart);
         }
 
         @Override
@@ -1234,7 +1230,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             mUiEventLogger.log(GlobalActionsEvent.GA_REBOOT_LONG_PRESS);
             if (!mUserManager.hasUserRestrictionForUser(UserManager.DISALLOW_SAFE_BOOT,
                     mUserTracker.getUserHandle())) {
-                rebootAction(true);
+                mWindowManagerFuncs.reboot(true, null);
                 return true;
             }
             return false;
@@ -1261,7 +1257,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             if (mDelegate != null && shouldShowRestartSubmenu()) {
                 mDelegate.showRestartOptionsMenu();
             } else {
-                rebootAction(false);
+                mWindowManagerFuncs.reboot(false, null);
             }
         }
     }
@@ -1273,10 +1269,17 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         @Override
+        public View create(
+                Context context, View convertView, ViewGroup parent, LayoutInflater inflater) {
+            return createRestartRow(this, context, parent, inflater,
+                    com.android.systemui.res.R.string.global_action_restart_system_summary, true);
+        }
+
+        @Override
         public boolean onLongPress() {
             if (!mUserManager.hasUserRestrictionForUser(UserManager.DISALLOW_SAFE_BOOT,
                     mUserTracker.getUserHandle())) {
-                rebootAction(true);
+                mWindowManagerFuncs.reboot(true, null);
                 return true;
             }
             return false;
@@ -1284,65 +1287,116 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         @Override public boolean showDuringKeyguard() { return true; }
         @Override public boolean showBeforeProvisioning() { return true; }
-        @Override public void onPress() { rebootAction(false); }
+        @Override public void onPress() { mWindowManagerFuncs.reboot(false, null); }
     }
 
     private abstract class RestartReasonAction extends SinglePressAction {
-        RestartReasonAction(int icon, int label) { super(icon, label); }
+        private final int mSummaryResId;
+        RestartReasonAction(int icon, int label, int summary) {
+            super(icon, label);
+            mSummaryResId = summary;
+        }
         @Override public boolean showDuringKeyguard() { return true; }
         @Override public boolean showBeforeProvisioning() { return true; }
         abstract String getReason();
-        @Override public void onPress() { rebootAction(false, getReason()); }
+        @Override public void onPress() { mWindowManagerFuncs.reboot(false, getReason()); }
+        @Override
+        public View create(
+                Context context, View convertView, ViewGroup parent, LayoutInflater inflater) {
+            return createRestartRow(this, context, parent, inflater, mSummaryResId, false);
+        }
+    }
+
+    private View createRestartRow(SinglePressAction action, Context context, ViewGroup parent,
+            LayoutInflater inflater, int summaryResId, boolean primary) {
+        View v = inflater.inflate(
+                com.android.systemui.res.R.layout.global_actions_restart_row, parent, false);
+        v.setId(View.generateViewId());
+        ImageView icon = v.findViewById(com.android.systemui.res.R.id.restart_icon);
+        TextView title = v.findViewById(com.android.systemui.res.R.id.restart_title);
+        TextView summary = v.findViewById(com.android.systemui.res.R.id.restart_summary);
+        title.setText(action.getMessageResId());
+        title.setTypeface(Typeface.create(FontStyles.GSF_LABEL_LARGE_EMPHASIZED, Typeface.NORMAL));
+        summary.setText(summaryResId);
+
+        int rowColor = context.getColor(primary
+                ? R.color.materialColorPrimaryContainer
+                : R.color.materialColorSurfaceContainerHigh);
+        int iconColor = context.getColor(primary
+                ? R.color.materialColorPrimary
+                : R.color.materialColorPrimaryContainer);
+        int glyphColor = context.getColor(primary
+                ? R.color.materialColorOnPrimary
+                : R.color.materialColorOnPrimaryContainer);
+        if (primary) {
+            int onRow = context.getColor(
+                    R.color.materialColorOnPrimaryContainer);
+            title.setTextColor(onRow);
+            summary.setTextColor(onRow);
+            ((ImageView) v.findViewById(com.android.systemui.res.R.id.restart_chevron))
+                    .setImageTintList(ColorStateList.valueOf(onRow));
+        }
+
+        float radius = context.getResources().getDimension(
+                com.android.systemui.res.R.dimen.global_actions_corner_radius) * 0.75f;
+        GradientDrawable shape = new GradientDrawable();
+        shape.setCornerRadius(radius);
+        shape.setColor(rowColor);
+        GradientDrawable mask = new GradientDrawable();
+        mask.setCornerRadius(radius);
+        mask.setColor(Color.WHITE);
+        v.setBackground(new RippleDrawable(
+                ColorStateList.valueOf(glyphColor & 0x33FFFFFF), shape, mask));
+
+        GradientDrawable dot = new GradientDrawable();
+        dot.setShape(GradientDrawable.OVAL);
+        dot.setColor(iconColor);
+        icon.setBackground(dot);
+        icon.setImageDrawable(action.getIcon(context));
+        icon.setImageTintList(ColorStateList.valueOf(glyphColor));
+
+        animateRestartRow(v, Math.max(0, mRestartItems.indexOf(action)));
+        return v;
+    }
+
+    private static void animateRestartRow(View v, int index) {
+        v.setAlpha(0f);
+        v.setTranslationY(v.getResources().getDisplayMetrics().density * 16f);
+        v.animate()
+                .alpha(1f)
+                .translationY(0f)
+                .setStartDelay(index * 40L)
+                .setDuration(240)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator())
+                .start();
     }
 
     private final class RestartRecoveryAction extends RestartReasonAction {
         RestartRecoveryAction() { super(com.android.systemui.res.R.drawable.ic_lock_restart_recovery,
-                com.android.systemui.res.R.string.global_action_restart_recovery); }
+                com.android.systemui.res.R.string.global_action_restart_recovery,
+                com.android.systemui.res.R.string.global_action_restart_recovery_summary); }
         @Override String getReason() { return PowerManager.REBOOT_RECOVERY; }
     }
 
     private final class RestartBootloaderAction extends RestartReasonAction {
         RestartBootloaderAction() { super(com.android.systemui.res.R.drawable.ic_lock_restart_bootloader,
-                com.android.systemui.res.R.string.global_action_restart_bootloader); }
+                com.android.systemui.res.R.string.global_action_restart_bootloader,
+                com.android.systemui.res.R.string.global_action_restart_bootloader_summary); }
         @Override String getReason() { return PowerManager.REBOOT_BOOTLOADER; }
     }
 
     private final class RestartFastbootAction extends RestartReasonAction {
         RestartFastbootAction() { super(com.android.systemui.res.R.drawable.ic_lock_restart_fastboot,
-                com.android.systemui.res.R.string.global_action_restart_fastboot); }
+                com.android.systemui.res.R.string.global_action_restart_fastboot,
+                com.android.systemui.res.R.string.global_action_restart_fastboot_summary); }
         @Override String getReason() { return PowerManager.REBOOT_FASTBOOT; }
     }
 
     private final class RestartDownloadAction extends RestartReasonAction {
         RestartDownloadAction() { super(com.android.systemui.res.R.drawable.ic_lock_restart_bootloader,
-                com.android.systemui.res.R.string.global_action_restart_download); }
+                com.android.systemui.res.R.string.global_action_restart_download,
+                com.android.systemui.res.R.string.global_action_restart_download_summary); }
         @Override String getReason() { return PowerManager.REBOOT_DOWNLOAD; }
-    }
-
-    private final class RestartSystemUIAction extends SinglePressAction {
-        private RestartSystemUIAction() {
-            super(com.android.systemui.res.R.drawable.ic_restart_systemui,
-                    com.android.systemui.res.R.string.global_action_restart_systemui);
-        }
-
-        @Override
-        public boolean showDuringKeyguard() {
-            return true;
-        }
-
-        @Override
-        public boolean showBeforeProvisioning() {
-            return true;
-        }
-
-        @Override
-        public void onPress() {
-            // No time and need to dismiss the dialog here, just kill systemui straight after telling to
-            // policy/GlobalActions that we hid the dialog within the kill action itself so its onStatusBarConnectedChanged
-            // won't show the LegacyGlobalActions after systemui restart
-            mWindowManagerFuncs.onGlobalActionsHidden();
-            Process.killProcess(Process.myPid());
-        }
     }
 
     @VisibleForTesting
@@ -1452,12 +1506,14 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         public boolean showDuringKeyguard() {
-            return false;
+            return true;
         }
 
         @Override
         public boolean showBeforeProvisioning() {
-            return false;
+            return Build.isDebuggable() && mSecureSettings.getIntForUser(
+                    Settings.Secure.BUGREPORT_IN_POWER_MENU, 0, mUserTracker.getUserId()) != 0
+                    && mUserTracker.getUserInfo().isAdmin();
         }
     }
 
@@ -2022,6 +2078,42 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         public boolean shouldBeSeparated(int position) {
             return getItem(position).shouldBeSeparated();
         }
+
+        @Nullable
+        Action getHeroPower() {
+            return mHeroPower;
+        }
+
+        @Nullable
+        Action getHeroRestart() {
+            return mHeroRestart;
+        }
+
+        boolean heroRestartOpensMenu() {
+            return shouldShowRestartSubmenu() && !mRestartItems.isEmpty();
+        }
+
+        /** Click on a hero card button, handled like the tile it replaces. */
+        void onClickHero(Action action) {
+            if (mDelegate != null) {
+                if (!(action instanceof RestartAction && shouldShowRestartSubmenu())) {
+                    mDelegate.dismissWithoutAnimation();
+                }
+            } else {
+                Log.w(TAG, "Hero action clicked while mDialog is null.");
+            }
+            action.onPress();
+        }
+
+        boolean onLongClickHero(Action action) {
+            if (!(action instanceof LongPressAction)) {
+                return false;
+            }
+            if (mDelegate != null) {
+                mDelegate.dismissWithoutAnimation();
+            }
+            return ((LongPressAction) action).onLongPress();
+        }
     }
 
     /**
@@ -2050,14 +2142,24 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 Log.w(TAG, "No power options action found at position: " + position);
                 return null;
             }
-            int viewLayoutResource = com.android.systemui.res.R.layout.global_actions_power_item;
+            int viewLayoutResource = com.android.systemui.res.R.layout.global_actions_grid_item_lite;
             View view = convertView != null ? convertView
                     : LayoutInflater.from(mContext).inflate(viewLayoutResource, parent, false);
-            view.setOnClickListener(v -> onClickItem(position));
-            if (action instanceof LongPressAction) {
-                view.setOnLongClickListener(v -> onLongClickItem(position));
-            }
             ImageView icon = view.findViewById(R.id.icon);
+            // On TV the icon takes the D-pad focus, like in the main menu
+            View clickView = isTv() ? icon : view;
+            clickView.setOnClickListener(v -> onClickItem(position));
+            if (action instanceof LongPressAction) {
+                clickView.setOnLongClickListener(v -> onLongClickItem(position));
+            }
+            if (isTv()) {
+                icon.setFocusable(true);
+                icon.setBackground(mContext.getDrawable(
+                        com.android.systemui.res.R.drawable.global_actions_lite_button_background));
+                if (position == 0) {
+                    icon.requestFocus();
+                }
+            }
             TextView messageView = view.findViewById(R.id.message);
             messageView.setSelected(true); // necessary for marquee to work
             messageView.setTypeface(
@@ -2093,7 +2195,8 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         private void onClickItem(int position) {
             Action item = getItem(position);
             if (!(item instanceof SilentModeTriStateAction)) {
-                if (mDelegate != null) {
+                if (mDelegate != null
+                        && !(item instanceof RestartAction && shouldShowRestartSubmenu())) {
                     // Usually clicking an item shuts down the phone, locks, or starts an activity.
                     // We don't want to animate back into the power button when that happens, so we
                     // disable the dialog animation before dismissing.
@@ -2383,7 +2486,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 mIconView.setBackground(mContext.getDrawable(
                         com.android.systemui.res.R.drawable.global_actions_lite_button_background));
                 mIconView.setOnClickListener(i -> onClick());
-                if (mItems.get(0) == this) {
+                if (mAdapter.getItem(0) == this) {
                     mIconView.requestFocus();
                 }
             }
@@ -2400,7 +2503,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         private void onClick() {
             if (mDelegate != null) {
                 // don't dismiss the dialog if we're opening the power options menu
-                if (!(this instanceof PowerOptionsAction)) {
+                if (!(this instanceof PowerOptionsAction)
+                        && !(this instanceof RestartAction && shouldShowRestartSubmenu())
+                        && !(this instanceof UsersAction)) {
                     // Usually clicking an item shuts down the phone, locks, or starts an
                     // activity. We don't want to animate back into the power button when that
                     // happens, so we disable the dialog animation before dismissing.
@@ -2516,17 +2621,41 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
             final boolean enabled = isEnabled();
 
+            final boolean on = isOn();
             if (messageView != null) {
                 messageView.setTypeface(
                         Typeface.create(FontStyles.GSF_LABEL_LARGE_EMPHASIZED, Typeface.NORMAL));
-                messageView.setText(getMessageResId());
+                messageView.setText(mMessageResId);
                 messageView.setEnabled(enabled);
                 messageView.setSelected(true); // necessary for marquee to work
+            }
+            TextView stateView = v.findViewById(com.android.systemui.res.R.id.rr_power_tile_state);
+            if (stateView != null) {
+                stateView.setVisibility(View.VISIBLE);
+                stateView.setText(on ? com.android.systemui.res.R.string.rr_power_tile_on
+                        : com.android.systemui.res.R.string.rr_power_tile_off);
             }
 
             if (icon != null) {
                 icon.setImageDrawable(context.getDrawable(getIconResId()));
                 icon.setEnabled(enabled);
+            }
+
+            if (on) {
+                int onPrimary = context.getColor(R.color.materialColorOnPrimary);
+                v.setBackgroundTintList(ColorStateList.valueOf(
+                        context.getColor(R.color.materialColorPrimary)));
+                if (messageView != null) {
+                    messageView.setTextColor(onPrimary);
+                }
+                if (stateView != null) {
+                    stateView.setTextColor(onPrimary);
+                    stateView.setAlpha(0.8f);
+                }
+                if (icon != null) {
+                    icon.setImageTintList(ColorStateList.valueOf(onPrimary));
+                    icon.setBackgroundTintList(ColorStateList.valueOf(onPrimary & 0x38FFFFFF));
+                }
             }
 
             v.setEnabled(enabled);
@@ -2952,13 +3081,12 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         private final GestureDetector mGestureDetector;
         @NonNull
         private final DeviceEntryInteractor mDeviceEntryInteractor;
-        @NonNull
-        private final BlurUtils mBlurUtils;
 
         @VisibleForTesting
         @Nullable
         SystemUIDialog mCurrentDialog;
         private GlobalActionsLayoutLite mGlobalActionsLayout;
+        private GlobalActionsHeroView mHero;
         @Nullable
         private ScrimDrawable mBackgroundDrawable;
         @Nullable
@@ -2970,10 +3098,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         @Nullable
         private ListPopupWindow mOverflowPopup;
         private float mInitialWindowDimAmount;
-
-        private static final float BLUR_DIM_AMOUNT = 0.1f;
-        private float mThemeDimAmount;
-        private boolean mBlurRequested;
+        // Catalyxx glass's morph while the menu came out of the power key, else null
+        @Nullable
+        private OwnGlassMorph mMorph;
 
         private final OnBackInvokedCallback mOnBackInvokedCallback;
 
@@ -3049,8 +3176,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
                 @NonNull AccessibilityManager accessibilityManager,
                 @NonNull DialogTransitionAnimator dialogTransitionAnimator,
                 @NonNull SystemUIDialog.Factory systemUIDialogFactory,
-                @NonNull DeviceEntryInteractor deviceEntryInteractor,
-                @NonNull BlurUtils blurUtils) {
+                @NonNull DeviceEntryInteractor deviceEntryInteractor) {
             mContext = context;
             mAdapter = adapter;
             mOverflowAdapter = overflowAdapter;
@@ -3075,12 +3201,10 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             mSystemUIDialogFactory = systemUIDialogFactory;
             mGestureDetector = new GestureDetector(context, mGestureListener);
             mDeviceEntryInteractor = deviceEntryInteractor;
-            mBlurUtils = blurUtils;
             mOnBackInvokedCallback = () -> {
                 logOnBackInvocation();
                 if (mAdapter.isShowingRestartOptions()) {
-                    mAdapter.setShowingRestartOptions(false);
-                    mGlobalActionsLayout.updateList();
+                    showRestartOptions(false);
                 } else {
                     dismiss();
                 }
@@ -3100,8 +3224,11 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         @Override
         public void onCreate(@NonNull SystemUIDialog dialog, @Nullable Bundle savedInstanceState) {
-            mThemeDimAmount = dialog.getWindow().getAttributes().dimAmount;
+            final Window window = dialog.getWindow();
+            window.setTitle(dialog.getContext().getString(
+                    com.android.systemui.res.R.string.accessibility_quick_settings_power_menu));
             initializeLayout(dialog);
+            mInitialWindowDimAmount = window.getAttributes().dimAmount;
         }
 
         @Override
@@ -3157,47 +3284,45 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         }
 
         public void showPowerOptionsMenu() {
-            mPowerOptionsDialog = GlobalActionsPowerDialog.create(mContext, mPowerOptionsAdapter,
-                    mBlurUtils);
+            mPowerOptionsDialog = GlobalActionsPowerDialog.create(mContext, mPowerOptionsAdapter);
             mPowerOptionsDialog.show();
         }
 
         public void showRestartOptionsMenu() {
-            mAdapter.setShowingRestartOptions(true);
+            showRestartOptions(true);
+        }
+
+        void showRestartOptions(boolean show) {
+            mAdapter.setShowingRestartOptions(show);
+            mHero.setRestartMode(show);
+            mGlobalActionsLayout.setSingleColumn(show);
             mGlobalActionsLayout.updateList();
         }
 
+        private void bindHero() {
+            mHero.bind(mAdapter.getHeroPower(), mAdapter.getHeroRestart(),
+                    mAdapter.heroRestartOpensMenu(), new GlobalActionsHeroView.Listener() {
+                        @Override
+                        public void onClick(Action action) {
+                            mAdapter.onClickHero(action);
+                        }
+
+                        @Override
+                        public boolean onLongClick(Action action) {
+                            return mAdapter.onLongClickHero(action);
+                        }
+                    });
+            mHero.setRestartMode(mAdapter.isShowingRestartOptions());
+        }
+
         public void showUsersMenu() {
-            mUsersDialog = GlobalActionsPowerDialog.create(mContext, mUsersAdapter, mBlurUtils);
+            mUsersDialog = GlobalActionsPowerDialog.create(mContext, mUsersAdapter);
             mUsersDialog.show();
         }
 
         private void showPowerOverflowMenu(@NonNull SystemUIDialog dialog) {
             mOverflowPopup = createPowerOverflowPopup(dialog);
             mOverflowPopup.show();
-        }
-
-        private void applyBackgroundBlur(@NonNull SystemUIDialog dialog, boolean blurSupported) {
-            Window window = dialog.getWindow();
-            if (window == null) {
-                return;
-            }
-            mBlurRequested = blurSupported;
-            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-            WindowManager.LayoutParams attrs = window.getAttributes();
-            if (blurSupported) {
-                window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-                int blurBehindRadius = mContext.getResources().getDimensionPixelSize(
-                        com.android.systemui.res.R.dimen.max_window_blur_radius);
-                attrs.setBlurBehindRadius(blurBehindRadius);
-                attrs.dimAmount = BLUR_DIM_AMOUNT;
-            } else {
-                window.clearFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-                attrs.setBlurBehindRadius(0);
-                attrs.dimAmount = mThemeDimAmount > 0f ? mThemeDimAmount : 0.88f;
-            }
-            mInitialWindowDimAmount = attrs.dimAmount;
-            window.setAttributes(attrs);
         }
 
         private void initializeLayout(@NonNull SystemUIDialog dialog) {
@@ -3218,13 +3343,13 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             mGlobalActionsLayout.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
             mGlobalActionsLayout.setRotationListener(this::onRotate);
             mGlobalActionsLayout.setAdapter(mAdapter);
+            mHero = dialog.findViewById(com.android.systemui.res.R.id.rr_power_hero);
+            mHero.setOnBackListener(v -> showRestartOptions(false));
             final WindowRootViewBlurInteractor blurInteractor = dialog.getBlurInteractor();
             collectFlow(mGlobalActionsLayout, blurInteractor.isBlurCurrentlySupported(),
                     mGlobalActionsLayout::setIsBlurSupported);
             mGlobalActionsLayout.setIsBlurSupported(
                     blurInteractor.isBlurCurrentlySupported().getValue());
-            collectFlow(mGlobalActionsLayout, blurInteractor.isBlurCurrentlySupported(),
-                    supported -> applyBackgroundBlur(dialog, Boolean.TRUE.equals(supported)));
             ViewGroup container =
                     dialog.findViewById(com.android.systemui.res.R.id.global_actions_container);
             container.setOnTouchListener((v, event) -> {
@@ -3254,13 +3379,6 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             if (mBackgroundDrawable == null) {
                 mBackgroundDrawable = new ScrimDrawable();
             }
-
-            Window window = dialog.getWindow();
-            window.setType(WindowManager.LayoutParams.TYPE_VOLUME_OVERLAY);
-            window.setTitle(""); // prevent Talkback from speaking first item name twice
-            window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
-            applyBackgroundBlur(dialog,
-                    Boolean.TRUE.equals(blurInteractor.isBlurCurrentlySupported().getValue()));
             // If user entered from the lock screen and smart lock was enabled, disable it
             int user = mSelectedUserInteractor.getSelectedUserId();
             boolean userHasTrust = mKeyguardUpdateMonitor.getUserHasTrust(user);
@@ -3311,6 +3429,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
         @Override
         public void onStart(@NonNull SystemUIDialog dialog) {
+            bindHero();
             mGlobalActionsLayout.updateList();
             mLightBarController.setGlobalActionsVisible(true);
 
@@ -3430,6 +3549,9 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
         /** Run either the enter or exit animation, then run {@code then}. */
         private void startAnimation(@NonNull SystemUIDialog dialog, boolean isEnter,
                 @Nullable Runnable then) {
+            if (startMorph(dialog, isEnter, then)) {
+                return;
+            }
             ValueAnimator animator = ValueAnimator.ofFloat(0f, 1f);
 
             // Note: these specs should be the same as in popup_enter_material and
@@ -3454,11 +3576,7 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
 
                 float alpha = isEnter ? progress : 1 - progress;
                 mGlobalActionsLayout.setAlpha(alpha);
-                float dimAmount = mInitialWindowDimAmount * alpha;
-                if (mBlurRequested) {
-                    dimAmount = Math.max(dimAmount, BLUR_DIM_AMOUNT);
-                }
-                window.setDimAmount(dimAmount);
+                window.setDimAmount(mInitialWindowDimAmount * alpha);
 
                 // TODO(b/213872558): Support devices that don't have their power button on the
                 // right.
@@ -3499,6 +3617,38 @@ public class GlobalActionsDialogLite implements DialogInterface.OnDismissListene
             });
 
             animator.start();
+        }
+
+        /**
+         * Catalyxx glass's morph, where it's on as the menu opens: the menu grows out of the power
+         * key and shrinks back into it as it goes, dimming the screen as far as it's out. Returns
+         * whether it runs instead of the usual animation.
+         */
+        private boolean startMorph(@NonNull SystemUIDialog dialog, boolean isEnter,
+                @Nullable Runnable then) {
+            if (!isEnter) {
+                if (mMorph == null) {
+                    return false;
+                }
+                mMorph.shrink(then);
+                return true;
+            }
+            OwnGlass.INSTANCE.start(mGlobalActionsLayout.getContext());
+            if (!OwnGlass.INSTANCE.morphs(GlassSettings.MORPH_POWER_MENU)) {
+                mMorph = null;
+                return false;
+            }
+            final GlobalActionsLayoutLite layout = mGlobalActionsLayout;
+            final Window window = dialog.getWindow();
+            mMorph = new OwnGlassMorph(layout,
+                    () -> OwnGlassMorphOrigin.powerKey(layout),
+                    layout::getGlassBounds,
+                    progress -> window.setDimAmount(mInitialWindowDimAmount * progress),
+                    new OwnGlassMorph.ViewTarget(),
+                    layout::getGlassDrawable);
+            window.setDimAmount(0f);
+            mMorph.grow(then);
+            return true;
         }
 
         public void hide() {

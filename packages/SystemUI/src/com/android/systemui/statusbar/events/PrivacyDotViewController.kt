@@ -191,7 +191,7 @@ constructor(
         }
 
     private val locationIndicatorsEnabled
-        get() = if (!this::tl.isInitialized) false else 
+        get() = if (!this::tl.isInitialized) false else
             Settings.Secure.getIntForUser(tl.context.contentResolver,
             Settings.Secure.ENABLE_LOCATION_PRIVACY_INDICATOR, 1,
             UserHandle.USER_CURRENT) == 1

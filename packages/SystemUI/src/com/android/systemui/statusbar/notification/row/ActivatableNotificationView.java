@@ -33,6 +33,7 @@ import android.graphics.Color;
 import android.graphics.Point;
 import android.util.AttributeSet;
 import android.util.IndentingPrintWriter;
+import android.os.Looper;
 import android.util.MathUtils;
 import android.view.Choreographer;
 import android.view.MotionEvent;
@@ -44,8 +45,12 @@ import androidx.annotation.VisibleForTesting;
 import com.android.app.animation.Interpolators;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.jank.InteractionJankMonitor.Configuration;
+import com.android.internal.util.catalyxx.GlassSettings;
 import com.android.systemui.Flags;
 import com.android.systemui.Gefingerpoken;
+import com.android.systemui.glass.ui.OwnGlass;
+import com.android.systemui.glass.ui.OwnGlassHeadsUpMorph;
+import com.android.systemui.glass.ui.OwnGlassViewSquish;
 import com.android.systemui.common.shared.colors.SurfaceEffectColors;
 import com.android.systemui.res.R;
 import com.android.systemui.shade.TouchLogger;
@@ -132,6 +137,14 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
      */
     protected boolean mOnKeyguard;
     protected boolean mIsBlurSupported;
+    // Catalyxx glass on notifications (OwnGlass): real glass wherever the notification sits, on the
+    // lock screen, over an app and in the open shade, see usesBlurredBackground()
+    private boolean mGlassOn;
+    private int mGlassVersion = -1;
+    private final Runnable mGlassListener = this::onGlassChanged;
+    // Catalyxx glass squishes the notification a little while it's pressed
+    private final OwnGlassViewSquish mGlassSquish =
+            new OwnGlassViewSquish(this, GlassSettings.PLACE_NOTIFICATIONS, this::invalidate);
 
     public ActivatableNotificationView(Context context, AttributeSet attrs) {
         super(context, attrs);
@@ -268,6 +281,14 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     protected void drawableStateChanged() {
         super.drawableStateChanged();
         mBackgroundNormal.setState(getDrawableState());
+        mGlassSquish.setPressed(isPressed());
+    }
+
+    @Override
+    public boolean performClick() {
+        // Catalyxx glass: a tap on the notification buzzes, as the tap buzz setting says
+        OwnGlass.INSTANCE.tapBuzz(this, GlassSettings.PLACE_NOTIFICATIONS);
+        return super.performClick();
     }
 
     private void updateOutlineAlpha() {
@@ -318,6 +339,11 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         if (mBackgroundColorAnimator != null) {
             mBackgroundColorAnimator.cancel();
         }
+        // Glass's blur depends on the same states as the tint. It's only switched on the main
+        // thread; one of the updates there switches it, as attaching to the window does.
+        if (Looper.getMainLooper().isCurrentThread()) {
+            mBackgroundNormal.setBlurBackgroundEnabled(usesBlurredBackground());
+        }
         int rippleColor = getRippleColor();
         mBackgroundNormal.setRippleColor(rippleColor);
         int color = calculateBgColor();
@@ -347,6 +373,10 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     protected void setBackgroundTintColor(int color) {
         if (color != mCurrentBackgroundTint) {
             mCurrentBackgroundTint = color;
+            if (notificationBackgroundTintOptimization() && color == mNormalColor) {
+                // We don't need to tint a normal notification
+                color = 0;
+            }
             mBackgroundNormal.setTint(color);
         }
     }
@@ -368,12 +398,71 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     }
 
     protected boolean usesBlurredBackground() {
-        return usesTransparentBackground() && lockscreenBlurForNotifications();
+        return usesTransparentBackground()
+                && (lockscreenBlurForNotifications()
+                        || mGlassOn);
+    }
+
+    /**
+     * Whether this notification's Catalyxx glass sits in the open shade, where the notification
+     * list clips it (NotificationBackgroundView), rather than on the lock screen or over an app.
+     */
+    public boolean isGlassInShade() {
+        return mGlassOn && !mOnKeyguard && !isGlassOverContent();
+    }
+
+    /** The glass is drawn again, for a change in where the list lets it show. */
+    public void invalidateGlassBackground() {
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.invalidate();
+        }
     }
 
     protected boolean usesTransparentBackground() {
-        return mIsBlurSupported && notificationRowTransparency()
-                && (!mOnKeyguard || lockscreenBlurForNotifications());
+        return (mIsBlurSupported || mGlassOn) && notificationRowTransparency()
+                && (!mOnKeyguard || lockscreenBlurForNotifications() || mGlassOn);
+    }
+
+    /** Whether Catalyxx glass is on for notifications (OwnGlass). */
+    protected boolean isGlassOn() {
+        return mGlassOn;
+    }
+
+    /**
+     * Whether this notification sits over an app, as a heads-up, instead of in the shade. Nothing
+     * clips its Catalyxx glass there, as on the lock screen.
+     */
+    protected boolean isGlassOverContent() {
+        return false;
+    }
+
+    /** Catalyxx glass's settings or the system's blur may have changed. */
+    private void onGlassChanged() {
+        final int version = OwnGlass.INSTANCE.getVersion();
+        if (version == mGlassVersion) {
+            // Only the light moved
+            return;
+        }
+        mGlassVersion = version;
+        final boolean wasGlassOn = mGlassOn;
+        mGlassOn = OwnGlass.INSTANCE.isOn(GlassSettings.PLACE_NOTIFICATIONS);
+        updateBackgroundTint();
+        mBackgroundNormal.updateGlass();
+        if (wasGlassOn != mGlassOn) {
+            onGlassOnChanged();
+        }
+    }
+
+    /** Catalyxx glass on notifications was switched on or off (isGlassOn()). */
+    protected void onGlassOnChanged() {
+    }
+
+    @Override
+    protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        OwnGlass.INSTANCE.start(getContext());
+        OwnGlass.INSTANCE.addListener(mGlassListener);
+        onGlassChanged();
     }
 
     @Override
@@ -459,6 +548,8 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     private void startAppearAnimation(boolean isAppearing, float translationDirection, long delay,
             long duration, final Runnable onStartedRunnable, final Runnable onFinishedRunnable,
             AnimatorListenerAdapter animationListener, ClipSide clipSide) {
+        // Catalyxx glass's morph out of the camera hole stops, unless this is for it
+        OwnGlassHeadsUpMorph.onStockAnimationStarting(this);
         mAnimationTranslationY = translationDirection * getActualHeight();
         cancelAppearAnimation();
         if (mAppearAnimationFraction == -1.0f) {
@@ -609,6 +700,7 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     public void cancelAppearDrawing() {
         cancelAppearAnimation();
         enableAppearDrawing(false);
+        OwnGlassHeadsUpMorph.cancel(this);
     }
 
     /**
@@ -630,7 +722,11 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
         mAppearAnimationTranslation = (1.0f - interpolatedFraction) * mAnimationTranslationY;
         final float animatingHeight = fullHeight * interpolatedFraction;
 
-        if (mTargetPoint != null) {
+        if (OwnGlassHeadsUpMorph.isMorphing(this)) {
+            // Catalyxx glass's morph out of the camera hole shapes the notification itself, in
+            // place of this clip
+            setOutlineRect(0, 0, fullWidth, fullHeight);
+        } else if (mTargetPoint != null) {
             int width = getWidth();
             float fraction = 1 - mAppearAnimationFraction;
             setOutlineRect(
@@ -655,6 +751,10 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
                         /* bottom= */ animatingHeight
                 );
             }
+        }
+        // Catalyxx glass: the blurred background follows the outline
+        if (mBackgroundNormal != null) {
+            mBackgroundNormal.onRowOutlineChanged();
         }
     }
 
@@ -793,6 +893,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
                 setContentAlpha(1.0f);
                 mAppearAnimationFraction = -1;
                 setOutlineRect(null);
+                if (mBackgroundNormal != null) {
+                    mBackgroundNormal.onRowOutlineChanged();
+                }
             }
             invalidate();
         }
@@ -804,12 +907,23 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
 
     @Override
     protected void dispatchDraw(Canvas canvas) {
-        if (mDrawingAppearAnimation) {
+        // Catalyxx glass squishes the notification around the middle of what's shown of it. Only
+        // its drawing: the stack keeps placing it as it is.
+        final int shownTop = getClipTopAmount();
+        final int shownBottom = getActualHeight() - getClipBottomAmount();
+        final float squish = mGlassSquish.scale(getWidth(), shownBottom - shownTop);
+        final boolean transformed = mDrawingAppearAnimation || squish != 1f;
+        if (transformed) {
             canvas.save();
+        }
+        if (mDrawingAppearAnimation) {
             canvas.translate(0, mAppearAnimationTranslation);
         }
+        if (squish != 1f) {
+            canvas.scale(squish, squish, getWidth() / 2f, (shownTop + shownBottom) / 2f);
+        }
         super.dispatchDraw(canvas);
-        if (mDrawingAppearAnimation) {
+        if (transformed) {
             canvas.restore();
         }
     }
@@ -895,6 +1009,9 @@ public abstract class ActivatableNotificationView extends ExpandableOutlineView 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        OwnGlassHeadsUpMorph.cancel(this);
+        OwnGlass.INSTANCE.removeListener(mGlassListener);
+        mGlassVersion = -1;
         if (!mOnDetachResetRoundness.isEmpty()) {
             for (SourceType sourceType : mOnDetachResetRoundness) {
                 requestRoundnessReset(sourceType);

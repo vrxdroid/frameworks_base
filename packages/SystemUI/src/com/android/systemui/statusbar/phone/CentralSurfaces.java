@@ -34,7 +34,6 @@ import com.android.systemui.navigationbar.views.NavigationBarView;
 import com.android.systemui.plugins.ActivityStarter.OnDismissAction;
 import com.android.systemui.shared.statusbar.phone.BarTransitions;
 import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow;
-import com.android.systemui.statusbar.policy.GameSpaceManager;
 import com.android.systemui.util.Compile;
 
 import java.io.PrintWriter;
@@ -57,8 +56,8 @@ public interface CentralSurfaces extends Dumpable, LifecycleOwner, CoreStartable
     boolean DEBUG_WAKEUP_DELAY = Compile.IS_DEBUG;
     boolean SHOW_LOCKSCREEN_MEDIA_ARTWORK = true;
     String ACTION_FAKE_ARTWORK = "fake_artwork";
-    int FADE_KEYGUARD_START_DELAY = 50;
-    int FADE_KEYGUARD_DURATION = 150;
+    int FADE_KEYGUARD_START_DELAY = 100;
+    int FADE_KEYGUARD_DURATION = 300;
     int FADE_KEYGUARD_DURATION_PULSING = 96;
     long[] CAMERA_LAUNCH_GESTURE_VIBRATION_TIMINGS =
             new long[]{20, 20, 20, 20, 100, 20};
@@ -113,9 +112,7 @@ public interface CentralSurfaces extends Dumpable, LifecycleOwner, CoreStartable
 
     void onKeyguardViewManagerStatesUpdated();
 
-    void toggleSettingsPanel();
-
-    /** */
+    /**  */
     boolean getCommandQueuePanelsEnabled();
 
     void showWirelessChargingAnimation(int batteryLevel);
@@ -261,6 +258,4 @@ public interface CentralSurfaces extends Dumpable, LifecycleOwner, CoreStartable
      */
     ActivityTransitionAnimator.Controller getAnimatorControllerFromNotification(
             ExpandableNotificationRow associatedView);
-
-    GameSpaceManager getGameSpaceManager();
 }

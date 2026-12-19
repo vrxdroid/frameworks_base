@@ -76,6 +76,7 @@ import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.compose.theme.PlatformTheme
 import com.android.internal.graphics.ColorUtils
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
+import com.android.internal.util.catalyxx.GlassSettings
 import com.android.systemui.keyboard.shortcut.ui.composable.hasCompactWindowSize
 import com.android.systemui.res.R
 import com.android.systemui.shared.system.BlurUtils.isVolumeAndPowerBlurEnabled
@@ -203,19 +204,64 @@ fun SystemUIDialogFactory.createBottomSheet(
                 val radius = dimensionResource(R.dimen.bottom_sheet_corner_radius)
                 val isBlurSupported by
                     dialog.blurInteractor!!.isBlurCurrentlySupported.collectAsStateWithLifecycle()
-                val isBlurEnabled = isVolumeAndPowerBlurEnabled()
+                val isBlurEnabled = remember {
+                    isVolumeAndPowerBlurEnabled(dialog.context, GlassSettings.PLACE_DIALOGS)
+                }
+                val androidBlurColor =
+                    ColorUtils.compositeColors(
+                        LocalAndroidColorScheme.current.surfaceEffect0.toArgb(),
+                        LocalAndroidColorScheme.current.surfaceEffect2.toArgb(),
+                    )
+                // Catalyxx glass's curved rim, if it's on here. It brings its own color.
+                val glassLook =
+                    remember(androidBlurColor, isBlurSupported) {
+                        if (isBlurEnabled && isBlurSupported) {
+                            GlassSettings.look(
+                                dialog.context,
+                                GlassSettings.PLACE_DIALOGS,
+                                androidBlurColor,
+                            )
+                        } else {
+                            null
+                        }
+                    }
                 val backgroundBlurModifier =
                     if (isBlurEnabled) {
                         val bottomsheetBlurRadius =
                             dimensionResource(R.dimen.bottomsheet_blur_radius)
+                        val glassBlurScale = remember {
+                            GlassSettings.blurScale(
+                                dialog.context.contentResolver,
+                                GlassSettings.PLACE_DIALOGS,
+                            )
+                        }
                         val cornerRadius = dimensionResource(R.dimen.bottom_sheet_corner_radius)
                         val drawable = remember { createBackgroundBlurDrawable(dialog) }
 
                         if (isBlurSupported) {
                             Modifier.drawBehind {
                                 drawable.apply {
-                                    setBlurRadius(bottomsheetBlurRadius.roundToPx())
+                                    setBlurRadius(
+                                        GlassSettings.scaleBlurRadius(
+                                            bottomsheetBlurRadius.roundToPx(),
+                                            glassBlurScale,
+                                        )
+                                    )
                                     setCornerRadius(cornerRadius.toPx())
+                                    setGlass(glassLook)
+                                    // The sheet sits on the screen's bottom edge, and on its side
+                                    // edges too where it fills the width: no rim there.
+                                    val isFullWidth =
+                                        size.width >= dialog.window!!.decorView.width - 1
+                                    setGlassJoinedSides(
+                                        BackgroundBlurDrawable.GLASS_SIDE_BOTTOM or
+                                            if (isFullWidth) {
+                                                BackgroundBlurDrawable.GLASS_SIDE_LEFT or
+                                                    BackgroundBlurDrawable.GLASS_SIDE_RIGHT
+                                            } else {
+                                                0
+                                            }
+                                    )
                                 }
                                 drawIntoCanvas { canvas ->
                                     drawable.setBounds(
@@ -254,13 +300,19 @@ fun SystemUIDialogFactory.createBottomSheet(
                     shape = RoundedCornerShape(topStart = radius, topEnd = radius),
                     color =
                         if (isBlurEnabled) {
-                            if (isBlurSupported) {
-                                Color(
-                                    ColorUtils.compositeColors(
-                                        LocalAndroidColorScheme.current.surfaceEffect0.toArgb(),
-                                        LocalAndroidColorScheme.current.surfaceEffect2.toArgb(),
-                                    )
-                                )
+                            if (glassLook != null) {
+                                Color.Transparent
+                            } else if (isBlurSupported) {
+                                // Catalyxx glass's tint, if it's on here
+                                val glassColor =
+                                    remember(androidBlurColor) {
+                                        GlassSettings.tintColor(
+                                            dialog.context,
+                                            GlassSettings.PLACE_DIALOGS,
+                                            androidBlurColor,
+                                        )
+                                    }
+                                Color(glassColor)
                             } else {
                                 LocalAndroidColorScheme.current.surfaceEffect0Fallback
                             }

@@ -74,7 +74,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.withContext
 
 private const val TAG = "MediaDataProcessor"
-private const val DEBUG = false
+private const val DEBUG = true
 
 /** Processes all media data fields and encapsulates logic for managing media data entries. */
 @SysUISingleton

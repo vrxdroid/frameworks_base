@@ -47,7 +47,6 @@ import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.Icon;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.TransitionDrawable;
-import android.media.MediaMetadata;
 import android.media.session.MediaController;
 import android.media.session.MediaSession;
 import android.media.session.PlaybackState;
@@ -104,7 +103,6 @@ import com.android.systemui.media.controls.ui.viewmodel.SeekBarViewModel;
 import com.android.systemui.media.controls.util.MediaDataUtils;
 import com.android.systemui.media.controls.util.MediaUiEventLogger;
 import com.android.systemui.media.dialog.MediaOutputDialogManager;
-import com.android.systemui.media.MediaSessionManager;
 import com.android.systemui.monet.ColorScheme;
 import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.FalsingManager;
@@ -514,7 +512,6 @@ public class MediaControlPanel {
 
         if (mToken != null) {
             mController = new MediaController(mContext, mToken);
-            mController.registerCallback(mCb);
         } else {
             mController = null;
         }
@@ -526,6 +523,8 @@ public class MediaControlPanel {
                 if (mFalsingManager.isFalseTap(FalsingManager.LOW_PENALTY)) return;
                 if (mMediaViewController.isGutsVisible()) return;
                 mLogger.logTapContentView(mUid, mPackageName, mInstanceId);
+                // Catalyxx glass
+                mMediaViewHolder.getGlass().tapBuzz();
 
                 boolean showOverLockscreen = mKeyguardStateController.isShowing()
                         && mActivityIntentHelper.wouldPendingShowOverLockscreen(clickIntent,
@@ -573,7 +572,10 @@ public class MediaControlPanel {
             mMediaViewController.refreshState();
         }
 
-        if (shouldPlayTurbulenceNoise()) {
+        final boolean isTurbulenceNoiseEnabled = mContext.getResources().getBoolean(
+                R.bool.config_turbulenceNoise);
+
+        if (isTurbulenceNoiseEnabled && shouldPlayTurbulenceNoise()) {
             // Need to create the config here to get the correct view size and color.
             if (mTurbulenceNoiseAnimationConfig == null) {
                 mTurbulenceNoiseAnimationConfig =
@@ -886,10 +888,6 @@ public class MediaControlPanel {
             Drawable artwork;
             boolean isArtworkBound;
             Icon artworkIcon = data.getArtwork();
-            Rect bounds = mContext.getSystemService(android.view.WindowManager.class).getCurrentWindowMetrics().getBounds();
-            int screenWidth = bounds.width();
-            int screenHeight = bounds.height();
-            Drawable albumArt = getScaledBackground(artworkIcon, screenWidth, screenHeight);
             WallpaperColors wallpaperColors = getWallpaperColor(artworkIcon);
             boolean darkTheme = false;
             if (wallpaperColors != null) {
@@ -908,8 +906,6 @@ public class MediaControlPanel {
                             darkTheme, ThemeStyle.CONTENT);
                 } catch (PackageManager.NameNotFoundException e) {
                     Log.w(TAG, "Cannot find icon for package " + data.getPackageName(), e);
-                    mutableColorScheme = new ColorScheme(ColorScheme.GOOGLE_BLUE,
-                            darkTheme, ThemeStyle.CONTENT);
                 }
             }
 
@@ -921,9 +917,6 @@ public class MediaControlPanel {
                     return;
                 }
                 mArtworkBoundId = reqId;
-
-                MediaSessionManager.Companion.get().onAlbumArtChanged(albumArt);
-                MediaSessionManager.Companion.get().onMediaColorsChanged(colorScheme.getAccent1().getS100());
 
                 // Transition Colors to current color scheme
                 boolean colorSchemeChanged;
@@ -1000,11 +993,7 @@ public class MediaControlPanel {
                     Log.d(TAG, "Cannot load wallpaper color from a recycled bitmap");
                     return null;
                 }
-                try {
-                    return WallpaperColors.fromBitmap(artworkBitmap);
-                } catch (Exception e) {
-                    return null;
-                }
+                return WallpaperColors.fromBitmap(artworkBitmap);
             } else {
                 Drawable artworkDrawable = artworkIcon.loadDrawable(mContext);
                 if (artworkDrawable != null) {
@@ -1229,6 +1218,8 @@ public class MediaControlPanel {
                 button.setOnClickListener(v -> {
                     if (!mFalsingManager.isFalseTap(FalsingManager.MODERATE_PENALTY)) {
                         mLogger.logTapAction(button.getId(), mUid, mPackageName, mInstanceId);
+                        // Catalyxx glass
+                        mMediaViewHolder.getGlass().tapBuzz();
                         // Used to determine whether to play turbulence noise.
                         mWasPlaying = isPlaying();
                         mButtonClicked = true;
@@ -1274,9 +1265,7 @@ public class MediaControlPanel {
     }
 
     private boolean shouldPlayTurbulenceNoise() {
-        boolean isTurbulenceNoiseEnabled = mContext.getResources().getBoolean(
-                com.android.systemui.res.R.bool.config_turbulenceNoise);
-        return mButtonClicked && !mWasPlaying && isPlaying() && isTurbulenceNoiseEnabled;
+        return mButtonClicked && !mWasPlaying && isPlaying();
     }
 
     private TurbulenceNoiseAnimationConfig createTurbulenceNoiseConfig() {
@@ -1564,21 +1553,5 @@ public class MediaControlPanel {
         set.setVisibility(actionId, visible ? ConstraintSet.VISIBLE : notVisibleValue);
         set.setAlpha(actionId, visible ? 1.0f : 0.0f);
     }
-
-    /**
-      * Here is to solve the problem that the panel title and artist are not syncing in time 
-      * @author alphi-wang-cn
-      */ 
-     private final MediaController.Callback mCb = new MediaController.Callback() { 
-         @Override 
-         public void onMetadataChanged(MediaMetadata metadata) { 
-            if (metadata != null) { 
-                 String title = metadata.getString(MediaMetadata.METADATA_KEY_TITLE); 
-                 String artist = metadata.getString(MediaMetadata.METADATA_KEY_ARTIST); 
-                 mMediaViewHolder.getTitleText().setText(title); 
-                 mMediaViewHolder.getArtistText().setText(artist); 
-                 mMediaViewController.refreshState();        // measure view and refresh the state 
-            }
-         } 
-     };
 }
+

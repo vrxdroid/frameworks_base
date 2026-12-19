@@ -87,6 +87,7 @@ public class KeyguardIndicationRotateTextViewController extends
     private long mLastIndicationSwitch;
 
     private boolean mIsDozing;
+    private boolean mPaused;
 
     public KeyguardIndicationRotateTextViewController(
             KeyguardIndicationTextView view,
@@ -159,10 +160,10 @@ public class KeyguardIndicationRotateTextViewController extends
         boolean currMsgShownForMinTime = timeSinceLastIndicationSwitch >= minShowDuration;
         if (hasNewIndication) {
             if (mCurrIndicationType == INDICATION_TYPE_NONE || mCurrIndicationType == type) {
-                showIndication(type, showAsap);
+                showIndication(type);
             } else if (showAsap) {
                 if (currMsgShownForMinTime) {
-                    showIndication(type, showAsap);
+                    showIndication(type);
                 } else {
                     mIndicationQueue.removeIf(x -> x == type);
                     mIndicationQueue.add(0 /* index */, type /* type */);
@@ -173,7 +174,7 @@ public class KeyguardIndicationRotateTextViewController extends
                         getMinVisibilityMillis(mIndicationMessages.get(type)),
                         DEFAULT_INDICATION_SHOW_LENGTH);
                 if (timeSinceLastIndicationSwitch >= nextShowTime) {
-                    showIndication(type, showAsap);
+                    showIndication(type);
                 } else {
                     scheduleShowNextIndication(
                             nextShowTime - timeSinceLastIndicationSwitch);
@@ -190,7 +191,8 @@ public class KeyguardIndicationRotateTextViewController extends
             if (mShowNextIndicationRunnable != null) {
                 mShowNextIndicationRunnable.runImmediately();
             } else {
-                showIndication(INDICATION_TYPE_NONE, true);
+                showIndication(mIndicationQueue.isEmpty()
+                        ? INDICATION_TYPE_NONE : mIndicationQueue.get(0));
             }
         }
     }
@@ -253,7 +255,7 @@ public class KeyguardIndicationRotateTextViewController extends
      * Will re-add this indication to be re-shown after all other indications have been
      * rotated through.
      */
-    private void showIndication(@IndicationType int type, boolean showAsap) {
+    private void showIndication(@IndicationType int type) {
         cancelScheduledIndication();
 
         final CharSequence previousMessage = mCurrMessage;
@@ -273,7 +275,7 @@ public class KeyguardIndicationRotateTextViewController extends
                 || previousIndicationType != mCurrIndicationType) {
             mLogger.logKeyguardSwitchIndication(type,
                     mCurrMessage != null ? mCurrMessage.toString() : null);
-            mView.switchIndication(mIndicationMessages.get(type), showAsap);
+            mView.switchIndication(mIndicationMessages.get(type));
         }
 
         // only schedule next indication if there's more than just this indication in the queue
@@ -303,7 +305,28 @@ public class KeyguardIndicationRotateTextViewController extends
 
     private void scheduleShowNextIndication(long msUntilShowNextMsg) {
         cancelScheduledIndication();
+        if (mPaused) {
+            return;
+        }
         mShowNextIndicationRunnable = new ShowNextIndication(msUntilShowNextMsg);
+    }
+
+    public void setPaused(boolean paused) {
+        if (mPaused == paused) {
+            return;
+        }
+        mPaused = paused;
+        if (paused) {
+            cancelScheduledIndication();
+        } else if (mIsDozing) {
+            return;
+        } else if (mCurrIndicationType == INDICATION_TYPE_NONE) {
+            if (!mIndicationQueue.isEmpty()) {
+                showIndication(mIndicationQueue.get(0));
+            }
+        } else if (mIndicationQueue.size() > 1) {
+            scheduleShowNextIndication(DEFAULT_INDICATION_SHOW_LENGTH);
+        }
     }
 
     private void cancelScheduledIndication() {
@@ -325,9 +348,9 @@ public class KeyguardIndicationRotateTextViewController extends
                     if (isDozing == mIsDozing) return;
                     mIsDozing = isDozing;
                     if (mIsDozing) {
-                        showIndication(INDICATION_TYPE_NONE, true);
+                        showIndication(INDICATION_TYPE_NONE);
                     } else if (mIndicationQueue.size() > 0) {
-                        showIndication(mIndicationQueue.remove(0), true);
+                        showIndication(mIndicationQueue.get(0));
                     }
                 }
             };
@@ -345,7 +368,7 @@ public class KeyguardIndicationRotateTextViewController extends
             mShowIndicationRunnable = () -> {
                 int type = mIndicationQueue.size() == 0
                         ? INDICATION_TYPE_NONE : mIndicationQueue.get(0);
-                showIndication(type, true);
+                showIndication(type);
             };
             mCancelDelayedRunnable = mExecutor.executeDelayed(mShowIndicationRunnable, delay);
         }
@@ -402,6 +425,8 @@ public class KeyguardIndicationRotateTextViewController extends
     public static final int INDICATION_TYPE_CLICK_TO_UNLOCK_HINT = 17;
     public static final int INDICATION_TYPE_KEY_TO_UNLOCK_HINT = 18;
     public static final int INDICATION_TYPE_ENTER_TO_UNLOCK_HINT = 19;
+    /** Ambient Now Playing song text (same area as Charged / battery). */
+    public static final int INDICATION_TYPE_NOW_PLAYING = 20;
 
     @IntDef({
             INDICATION_TYPE_NONE,
@@ -424,6 +449,7 @@ public class KeyguardIndicationRotateTextViewController extends
             INDICATION_TYPE_CLICK_TO_UNLOCK_HINT,
             INDICATION_TYPE_KEY_TO_UNLOCK_HINT,
             INDICATION_TYPE_ENTER_TO_UNLOCK_HINT,
+            INDICATION_TYPE_NOW_PLAYING
     })
     @Retention(RetentionPolicy.SOURCE)
     public @interface IndicationType {
@@ -474,6 +500,8 @@ public class KeyguardIndicationRotateTextViewController extends
                 return "key_to_unlock_hint";
             case INDICATION_TYPE_ENTER_TO_UNLOCK_HINT:
                 return "enter_to_unlock_hint";
+            case INDICATION_TYPE_NOW_PLAYING:
+                return "now_playing";
             default:
                 return "unknown[" + type + "]";
         }

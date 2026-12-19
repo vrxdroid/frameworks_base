@@ -20,7 +20,9 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.app.WindowConfiguration
 import android.content.ContentResolver
+import android.content.Context
 import android.database.ContentObserver
+import android.graphics.Color
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -39,20 +41,23 @@ import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.shared.system.ActivityManagerWrapper
 import com.android.systemui.shared.system.TaskStackChangeListener
 import com.android.systemui.shared.system.TaskStackChangeListeners
+import com.android.systemui.clocks.FlatlineChipDrawable
 import com.android.systemui.statusbar.chips.mediaprojection.domain.model.MediaProjectionStopDialogModel
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.AnimatingIn
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.AnimatingOut
 import com.android.systemui.statusbar.events.shared.model.SystemEventAnimationState.RunningChipAnim
-import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.pipeline.shared.ui.model.VisibilityModel
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel
+import com.android.systemui.statusbar.phone.ui.StatusBarIconController
 import com.android.systemui.statusbar.policy.Clock
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import lineageos.providers.LineageSettings
 
 /**
  * Interface to assist with binding the [CollapsedStatusBarFragment] to [HomeStatusBarViewModel].
@@ -81,8 +86,20 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
     private data class ClockState(
         val autoHide: Boolean,
         val denyListed: Boolean,
+        val hideForHun: Boolean,
+        val chipStyle: Int,
         val position: Int,
         val visibilityModel: VisibilityModel,
+        val gradientStartColor: Int = Color.parseColor("#FF6B6B"),
+        val gradientEndColor: Int = Color.parseColor("#4ECDC4"),
+        val gradientAngle: Float = 0f,
+        val gradientMaskText: Boolean = false,
+        /** RR: the Flatline beside the time, inside the chip. */
+        val flatline: Boolean = false,
+    )
+
+    private data class Padding(
+        val start: Int, val top: Int, val end: Int, val bottom: Int,
     )
 
     override fun bind(
@@ -98,7 +115,14 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
         val leftClock: Clock = view.requireViewById(R.id.clock)
         val centerClock: Clock? = view.findViewById(R.id.clock_center)
         val rightClock: Clock? = view.findViewById(R.id.clock_right)
+        val networkTrafficCenterView = view.findViewById<View>(R.id.network_traffic_holder_center)
+        val networkTrafficStartView = view.findViewById<View>(R.id.network_traffic_holder_start)
         val notificationIconsArea = view.requireViewById<View>(R.id.notificationIcons)
+        val batteryView = view.findViewById<View>(R.id.battery_composable_view)
+
+        val leftPaddingInit = leftClock.capturePadding()
+        val centerPaddingInit = centerClock?.capturePadding()
+        val rightPaddingInit = rightClock?.capturePadding()
 
         // GONE because this shouldn't take space in the layout
         systemInfoView.hideInitially()
@@ -109,6 +133,174 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
 
         view.repeatWhenAttached {
             repeatOnLifecycle(Lifecycle.State.CREATED) {
+                val context = view.context
+
+                val batteryVisible = MutableStateFlow<Boolean>(true)
+                val clockState =
+                    MutableStateFlow(
+                        ClockState(
+                            autoHide = false,
+                            denyListed = false,
+                            hideForHun = false,
+                            chipStyle = 0,
+                            position = context.contentResolver.readClockPosition(),
+                            visibilityModel = VisibilityModel(View.GONE, true),
+                            gradientStartColor = context.contentResolver.readGradientStartColor(),
+                            gradientEndColor = context.contentResolver.readGradientEndColor(),
+                            gradientAngle = context.contentResolver.readGradientAngle(),
+                            gradientMaskText = context.contentResolver.readGradientMaskText(),
+                        )
+                    )
+
+                val clockAutoHideUri: Uri =
+                    LineageSettings.System.getUriFor(
+                        LineageSettings.System.STATUS_BAR_CLOCK_AUTO_HIDE
+                    )
+                val iconHideListUri: Uri =
+                    Settings.Secure.getUriFor(StatusBarIconController.ICON_HIDE_LIST)
+                val statusBarClockUri: Uri =
+                    LineageSettings.System.getUriFor(LineageSettings.System.STATUS_BAR_CLOCK)
+                val statusBarClockChipUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP)
+                val gradientStartColorUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_START_COLOR)
+                val gradientEndColorUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_END_COLOR)
+                val gradientAngleUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_ANGLE)
+                val gradientMaskTextUri: Uri =
+                    Settings.System.getUriFor(Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_MASK_TEXT)
+                val flatlineUri: Uri = Settings.System.getUriFor(KEY_FLATLINE)
+
+                val taskStackListener =
+                    object : TaskStackChangeListener {
+                        override fun onTaskStackChanged() {
+                            val autoHide = shouldClockAutoHideForCurrentTask()
+
+                            if (clockState.value.autoHide != autoHide) {
+                                clockState.update { it.copy(autoHide = autoHide) }
+                            }
+                        }
+                    }
+
+                val contentObserver =
+                    object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean, uri: Uri?) {
+                            batteryVisible.update { current ->
+                                when (uri) {
+                                    iconHideListUri -> {
+                                        !StatusBarIconController.getIconHideList(
+                                                context,
+                                                Settings.Secure.getString(
+                                                    context.contentResolver,
+                                                    StatusBarIconController.ICON_HIDE_LIST,
+                                                ),
+                                            )
+                                            .contains("battery")
+                                    }
+                                    else -> current
+                                }
+                            }
+
+                            clockState.update { current ->
+                                when (uri) {
+                                    clockAutoHideUri -> {
+                                        val enabled =
+                                            context.contentResolver.readClockAutoHide() != 0
+
+                                        if (enabled) {
+                                            TaskStackChangeListeners.getInstance()
+                                                .registerTaskStackListener(taskStackListener)
+                                        } else {
+                                            TaskStackChangeListeners.getInstance()
+                                                .unregisterTaskStackListener(taskStackListener)
+                                        }
+
+                                        current.copy(
+                                            autoHide =
+                                                enabled && shouldClockAutoHideForCurrentTask()
+                                        )
+                                    }
+                                    iconHideListUri ->
+                                        current.copy(
+                                            denyListed =
+                                                StatusBarIconController.getIconHideList(
+                                                        context,
+                                                        Settings.Secure.getString(
+                                                            context.contentResolver,
+                                                            StatusBarIconController.ICON_HIDE_LIST,
+                                                        ),
+                                                    )
+                                                    .contains("clock")
+                                        )
+                                    statusBarClockUri ->
+                                        current.copy(
+                                            position = context.contentResolver.readClockPosition()
+                                        )
+                                    statusBarClockChipUri -> {
+                                        val chipStyle =
+                                            Settings.System.getIntForUser(context.contentResolver,
+                                                Settings.System.STATUSBAR_CLOCK_CHIP, 0,
+                                                UserHandle.USER_CURRENT
+                                            )
+                                        current.copy(
+                                            chipStyle = chipStyle
+                                        )
+                                    }
+                                    gradientStartColorUri ->
+                                        current.copy(
+                                            gradientStartColor =
+                                                context.contentResolver.readGradientStartColor()
+                                        )
+                                    gradientEndColorUri ->
+                                        current.copy(
+                                            gradientEndColor =
+                                                context.contentResolver.readGradientEndColor()
+                                        )
+                                    gradientAngleUri ->
+                                        current.copy(
+                                            gradientAngle =
+                                                context.contentResolver.readGradientAngle()
+                                        )
+                                    gradientMaskTextUri ->
+                                       current.copy(
+                                           gradientMaskText =
+                                               context.contentResolver.readGradientMaskText()
+                                       )
+                                    flatlineUri ->
+                                        current.copy(
+                                            flatline = Settings.System.getIntForUser(
+                                                context.contentResolver, KEY_FLATLINE, 0,
+                                                UserHandle.USER_CURRENT) == 1
+                                        )
+                                    else -> current
+                                }
+                            }
+                        }
+                    }
+
+                val urisToObserve = listOf(clockAutoHideUri, iconHideListUri, statusBarClockUri,
+                    statusBarClockChipUri, gradientStartColorUri, gradientEndColorUri, gradientAngleUri,
+                    gradientMaskTextUri, flatlineUri)
+                urisToObserve.forEach { uri ->
+                    context.contentResolver.registerContentObserver(
+                        uri,
+                        false,
+                        contentObserver,
+                        UserHandle.USER_ALL,
+                    )
+                    contentObserver.onChange(false, uri)
+                }
+
+                // Ensure cleanup when lifecycle ends
+                val job = coroutineContext[Job]
+                job?.invokeOnCompletion {
+                    runCatching {
+                        context.contentResolver.unregisterContentObserver(contentObserver)
+                        TaskStackChangeListeners.getInstance()
+                            .unregisterTaskStackListener(taskStackListener)
+                    }
+                }
                 listener?.let { listener ->
                     launch {
                         viewModel.isTransitioningFromLockscreenToOccluded.collect {
@@ -168,112 +360,48 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
                 }
 
                 if (!ClockModernization.isEnabled) {
-                    val context = view.context
-
-                    val clockState =
-                        MutableStateFlow(
-                            ClockState(
-                                autoHide = false,
-                                denyListed = false,
-                                position = context.contentResolver.readClockPosition(),
-                                visibilityModel = VisibilityModel(View.GONE, true),
-                            )
-                        )
-
-                    val clockAutoHideUri: Uri =
-                        Settings.System.getUriFor(Settings.System.STATUS_BAR_CLOCK_AUTO_HIDE)
-                    val iconHideListUri: Uri =
-                        Settings.Secure.getUriFor(StatusBarIconController.ICON_HIDE_LIST)
-                    val statusBarClockUri: Uri =
-                        Settings.System.getUriFor(Settings.System.STATUS_BAR_CLOCK)
-
-                    val taskStackListener =
-                        object : TaskStackChangeListener {
-                            override fun onTaskStackChanged() {
-                                val autoHide = shouldClockAutoHideForCurrentTask()
-
-                                if (clockState.value.autoHide != autoHide) {
-                                    clockState.update { it.copy(autoHide = autoHide) }
-                                }
+                    launch {
+                        combine(
+                                viewModel.isClockVisible,
+                                viewModel.hideStartSideContentForHeadsUp,
+                            ) { visibilityModel, hideForHun ->
+                                visibilityModel to hideForHun
                             }
-                        }
-
-                    val contentObserver =
-                        object : ContentObserver(Handler(Looper.getMainLooper())) {
-                            override fun onChange(selfChange: Boolean, uri: Uri?) {
+                            .collect { (visibilityModel, hideForHun) ->
                                 clockState.update { current ->
-                                    when (uri) {
-                                        clockAutoHideUri -> {
-                                            val enabled =
-                                                context.contentResolver.readClockAutoHide() != 0
-
-                                            if (enabled) {
-                                                TaskStackChangeListeners.getInstance()
-                                                    .registerTaskStackListener(taskStackListener)
-                                            } else {
-                                                TaskStackChangeListeners.getInstance()
-                                                    .unregisterTaskStackListener(taskStackListener)
-                                            }
-
-                                            current.copy(
-                                                autoHide =
-                                                    enabled &&
-                                                        shouldClockAutoHideForCurrentTask()
-                                            )
-                                        }
-                                        iconHideListUri ->
-                                            current.copy(
-                                                denyListed =
-                                                    StatusBarIconController.getIconHideList(
-                                                            context,
-                                                            Settings.Secure.getString(
-                                                                context.contentResolver,
-                                                                StatusBarIconController
-                                                                    .ICON_HIDE_LIST,
-                                                            ),
-                                                        )
-                                                        .contains("clock")
-                                            )
-                                        statusBarClockUri ->
-                                            current.copy(
-                                                position =
-                                                    context.contentResolver.readClockPosition()
-                                            )
-                                        else -> current
-                                    }
+                                    current.copy(
+                                        visibilityModel = visibilityModel,
+                                        hideForHun = hideForHun,
+                                    )
                                 }
                             }
-                        }
-
-                    listOf(clockAutoHideUri, iconHideListUri, statusBarClockUri).forEach { uri ->
-                        context.contentResolver.registerContentObserver(
-                            uri,
-                            false,
-                            contentObserver,
-                            UserHandle.USER_ALL,
-                        )
-                        contentObserver.onChange(false, uri)
                     }
 
-                    coroutineContext[Job]?.invokeOnCompletion {
-                        runCatching {
-                            context.contentResolver.unregisterContentObserver(contentObserver)
-                            TaskStackChangeListeners.getInstance()
-                                .unregisterTaskStackListener(taskStackListener)
+                    launch {
+                        batteryVisible.collect { isVisible ->
+                            batteryView.isVisible = isVisible
                         }
                     }
 
                     launch {
-                        viewModel.isClockVisible.collect { visibilityModel ->
-                            clockState.update { it.copy(visibilityModel = visibilityModel) }
-                        }
-                    }
+                        var lastChipStyle: Int? = null
+                        var lastClockPosition: Int? = null
+                        var lastGradientStartColor: Int? = null
+                        var lastGradientEndColor: Int? = null
+                        var lastGradientAngle: Float? = null
+                        var lastGradientMaskText: Boolean? = null
+                        var lastFlatline: Boolean? = null
 
-                    launch {
                         clockState.collect { state ->
+                            // We only want to hide left clock for HUN
+                            val hunBlocksClock =
+                                state.position == CLOCK_POSITION_LEFT && state.hideForHun
+
+                            // Apply denylist on top of ViewModel visibility
                             val finalVisibility =
                                 if (
                                     state.visibilityModel.visibility == View.VISIBLE &&
+                                        !hunBlocksClock &&
                                         !state.autoHide &&
                                         !state.denyListed
                                 ) {
@@ -282,18 +410,60 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
                                     state.visibilityModel.copy(visibility = View.GONE)
                                 }
 
-                            val activeClock: Clock =
+                            // Pick active clock view
+                            val activeClock: Clock? =
                                 when (state.position) {
                                     CLOCK_POSITION_CENTER -> centerClock ?: leftClock
                                     CLOCK_POSITION_RIGHT -> rightClock ?: leftClock
+                                    CLOCK_POSITION_LEFT -> leftClock
                                     else -> leftClock
                                 }
 
+                            // Hide all clocks first
                             leftClock.visibility = View.GONE
                             centerClock?.visibility = View.GONE
                             rightClock?.visibility = View.GONE
 
-                            activeClock.adjustVisibility(finalVisibility)
+                            // Show only the active one
+                            activeClock?.adjustVisibility(finalVisibility)
+
+                            // Only touch chip UI when needed
+                            val gradientParamsChanged =
+                                state.chipStyle == CHIP_STYLE_CUSTOM_GRADIENT && (
+                                    lastGradientStartColor != state.gradientStartColor ||
+                                    lastGradientEndColor != state.gradientEndColor ||
+                                    lastGradientAngle != state.gradientAngle ||
+                                    lastGradientMaskText != state.gradientMaskText
+                                )
+                            val chipNeedsUpdate = (lastChipStyle != state.chipStyle)
+                                        || (lastClockPosition != state.position)
+                                        || gradientParamsChanged
+                                        || (lastFlatline != state.flatline)
+                            if (chipNeedsUpdate) {
+                                applyClockChip(
+                                    context = context,
+                                    chipStyle = state.chipStyle,
+                                    activeClock = activeClock,
+                                    leftClock = leftClock,
+                                    centerClock = centerClock,
+                                    rightClock = rightClock,
+                                    leftPaddingInit = leftPaddingInit,
+                                    centerPaddingInit = centerPaddingInit,
+                                    rightPaddingInit = rightPaddingInit,
+                                    gradientStartColor = state.gradientStartColor,
+                                    gradientEndColor = state.gradientEndColor,
+                                    gradientAngle = state.gradientAngle,
+                                    gradientMaskText = state.gradientMaskText,
+                                    flatline = state.flatline,
+                                )
+                                lastFlatline = state.flatline
+                                lastChipStyle = state.chipStyle
+                                lastClockPosition = state.position
+                                lastGradientStartColor = state.gradientStartColor
+                                lastGradientEndColor = state.gradientEndColor
+                                lastGradientAngle = state.gradientAngle
+                                lastGradientMaskText = state.gradientMaskText
+                            }
                         }
                     }
                 }
@@ -317,9 +487,13 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
                             // Now apply the animation state, with its animator
                             when (animState) {
                                 AnimatingIn -> {
+                                    systemEventChipAnimateIn?.invoke(networkTrafficCenterView)
+                                    systemEventChipAnimateIn?.invoke(networkTrafficStartView)
                                     systemEventChipAnimateIn?.invoke(systemInfoView)
                                 }
                                 AnimatingOut -> {
+                                    systemEventChipAnimateOut?.invoke(networkTrafficCenterView)
+                                    systemEventChipAnimateOut?.invoke(networkTrafficStartView)
                                     systemEventChipAnimateOut?.invoke(systemInfoView)
                                 }
                                 else -> {
@@ -327,12 +501,72 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
                                 }
                             }
                         } else {
+                            networkTrafficCenterView.adjustVisibility(baseVis)
+                            networkTrafficStartView.adjustVisibility(baseVis)
                             systemInfoView.adjustVisibility(baseVis)
                         }
                     }
                 }
             }
         }
+    }
+
+    private fun ContentResolver.readClockAutoHide(): Int {
+        return LineageSettings.System.getIntForUser(
+            this,
+            LineageSettings.System.STATUS_BAR_CLOCK_AUTO_HIDE,
+            0,
+            UserHandle.USER_CURRENT,
+        )
+    }
+
+    private fun ContentResolver.readClockPosition(): Int {
+        return LineageSettings.System.getIntForUser(
+            this,
+            LineageSettings.System.STATUS_BAR_CLOCK,
+            CLOCK_POSITION_LEFT,
+            UserHandle.USER_CURRENT,
+        )
+    }
+
+    private fun ContentResolver.readGradientStartColor(): Int =
+        Settings.System.getIntForUser(
+            this,
+            Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_START_COLOR,
+            Color.parseColor("#FF6B6B"),
+            UserHandle.USER_CURRENT,
+        )
+
+    private fun ContentResolver.readGradientEndColor(): Int =
+        Settings.System.getIntForUser(
+            this,
+            Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_END_COLOR,
+            Color.parseColor("#4ECDC4"),
+            UserHandle.USER_CURRENT,
+        )
+
+    private fun ContentResolver.readGradientAngle(): Float =
+        Settings.System.getIntForUser(
+            this,
+            Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_ANGLE,
+            0,
+            UserHandle.USER_CURRENT,
+        ).toFloat()
+
+    private fun ContentResolver.readGradientMaskText(): Boolean =
+        Settings.System.getIntForUser(
+            this,
+            Settings.System.STATUSBAR_CLOCK_CHIP_GRADIENT_MASK_TEXT,
+            0,
+            UserHandle.USER_CURRENT,
+        ) == GRADIENT_TEXT_STYLE_MASK
+
+    private fun shouldClockAutoHideForCurrentTask(): Boolean {
+        return ActivityManagerWrapper.getInstance()
+            .runningTask
+            ?.configuration
+            ?.windowConfiguration
+            ?.activityType == WindowConfiguration.ACTIVITY_TYPE_HOME
     }
 
     private fun SystemEventAnimationState.isAnimatingChip() =
@@ -373,37 +607,182 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
             .start()
     }
 
-    private fun ContentResolver.readClockAutoHide(): Int {
-        return Settings.System.getIntForUser(
-            this,
-            Settings.System.STATUS_BAR_CLOCK_AUTO_HIDE,
-            0,
-            UserHandle.USER_CURRENT,
-        )
-    }
-
-    private fun ContentResolver.readClockPosition(): Int {
-        return Settings.System.getIntForUser(
-            this,
-            Settings.System.STATUS_BAR_CLOCK,
-            CLOCK_POSITION_LEFT,
-            UserHandle.USER_CURRENT,
-        )
-    }
-
-    private fun shouldClockAutoHideForCurrentTask(): Boolean {
-        return ActivityManagerWrapper.getInstance()
-            .runningTask
-            ?.configuration
-            ?.windowConfiguration
-            ?.activityType == WindowConfiguration.ACTIVITY_TYPE_HOME
-    }
-
     private fun View.adjustVisibility(model: VisibilityModel) {
         if (model.visibility == View.VISIBLE) {
             this.show(model.shouldAnimateChange)
         } else {
             this.hide(model.visibility, model.shouldAnimateChange)
+        }
+    }
+
+    private fun View.capturePadding() = Padding(paddingStart, paddingTop, paddingEnd, paddingBottom)
+
+    /** The Flatline after the time, as the clock's end drawable; it rides inside any chip. */
+    private fun Clock.setFlatline(on: Boolean) {
+        val current = compoundDrawablesRelative[2] as? FlatlineChipDrawable
+        if (!on) {
+            if (current != null) {
+                current.detach()
+                setCompoundDrawablesRelative(null, null, null, null)
+            }
+            return
+        }
+        if (current != null) return
+        val drawable = FlatlineChipDrawable(this)
+        drawable.setBounds(0, 0, drawable.intrinsicWidth, drawable.intrinsicHeight)
+        compoundDrawablePadding = dpToPx(context, 4)
+        setCompoundDrawablesRelative(null, null, drawable, null)
+        drawable.attach()
+    }
+
+    private fun dpToPx(context: Context, dp: Int): Int {
+        return (dp * context.resources.displayMetrics.density).toInt()
+    }
+
+    private fun applyClockChip(
+        context: Context,
+        chipStyle: Int,
+        activeClock: Clock?,
+        leftClock: Clock,
+        centerClock: Clock?,
+        rightClock: Clock?,
+        leftPaddingInit: Padding,
+        centerPaddingInit: Padding?,
+        rightPaddingInit: Padding?,
+        gradientStartColor: Int = Color.parseColor("#FF6B6B"),
+        gradientEndColor: Int = Color.parseColor("#4ECDC4"),
+        gradientAngle: Float = 0f,
+        gradientMaskText: Boolean = false,
+        flatline: Boolean = false,
+    ) {
+        fun reset(clock: Clock?, padding: Padding?) {
+            if (clock == null || padding == null) return
+            clock.setFlatline(false)
+            clock.setBackgroundResource(0)
+            clock.setPaddingRelative(padding.start, padding.top, padding.end, padding.bottom)
+            clock.setMaskTextMode(false)
+            clock.setStaticColor(false)
+        }
+
+        fun apply(clock: Clock, style: Int) {
+            val clockBackgrounds = listOf(
+                R.drawable.sb_date_bg1,
+                R.drawable.sb_date_bg2,
+                R.drawable.sb_date_bg3,
+                R.drawable.sb_date_bg4,
+                R.drawable.sb_date_bg5,
+                R.drawable.sb_date_bg6,
+                R.drawable.sb_date_bg7,
+                R.drawable.sb_date_bg8,
+                R.drawable.sb_date_bg9,
+                R.drawable.sb_date_bg10,
+                R.drawable.sb_date_bg11,
+                R.drawable.sb_date_bg12
+            )
+            // RR styles follow the custom gradient (13).
+            val rrBackgrounds = listOf(
+                R.drawable.sb_date_bg_rr_crimson,
+                R.drawable.sb_date_bg_rr_neon,
+                R.drawable.sb_date_bg_rr_tag,
+                R.drawable.sb_date_bg_rr_glass,
+            )
+            val background = when (style) {
+                in 1..clockBackgrounds.size -> clockBackgrounds[style - 1]
+                in CHIP_STYLE_RR_FIRST until CHIP_STYLE_RR_FIRST + rrBackgrounds.size ->
+                    rrBackgrounds[style - CHIP_STYLE_RR_FIRST]
+                else -> {
+                    clock.setStaticColor(false)
+                    return
+                }
+            }
+            
+            val chipTopBottomPadding = context.resources.getDimensionPixelSize(
+                R.dimen.status_bar_clock_chip_tb_padding)
+            val chipLeftRightPadding = context.resources.getDimensionPixelSize(
+                R.dimen.status_bar_clock_chip_lr_padding)
+            
+            clock.setBackgroundResource(background)
+            clock.setPadding(
+                chipLeftRightPadding, 
+                chipTopBottomPadding, 
+                chipLeftRightPadding, 
+                chipTopBottomPadding
+            )
+            clock.setTextAlignment(View.TEXT_ALIGNMENT_CENTER)
+            // White text on filled chips; transparent ones keep the normal color.
+            if (style !in OUTLINE_CHIP_STYLES) {
+                clock.setStaticColor(true)
+                clock.setTextColor(Color.WHITE)
+            } else {
+                clock.setStaticColor(false)
+            }
+        }
+
+        // Always reset first so the previous active clock loses chip when position changes
+        reset(leftClock, leftPaddingInit)
+        reset(centerClock, centerPaddingInit)
+        reset(rightClock, rightPaddingInit)
+
+        activeClock?.setFlatline(flatline)
+        if (chipStyle == 0) return
+        val clockForChip = activeClock ?: return
+
+        if (chipStyle == CHIP_STYLE_CUSTOM_GRADIENT) {
+            applyGradient(clockForChip, gradientStartColor, gradientEndColor, gradientAngle, context, maskTextMode = gradientMaskText)
+        } else {
+            apply(clockForChip, chipStyle)
+        }
+    }
+
+    private fun applyGradient(
+        clock: Clock,
+        startColor: Int,
+        endColor: Int,
+        angleDeg: Float,
+        context: Context,
+        maskTextMode: Boolean = false,
+    ) {
+        val chipTopBottomPadding = context.resources.getDimensionPixelSize(
+            R.dimen.status_bar_clock_chip_tb_padding)
+        val chipLeftRightPadding = context.resources.getDimensionPixelSize(
+            R.dimen.status_bar_clock_chip_lr_padding)
+        val cornerPx = try {
+            context.resources.getDimension(R.dimen.chip_corner_radius)
+        } catch (e: Exception) {
+            chipTopBottomPadding * 2f
+        }
+        val existing = clock.background as? ClockChipGradientDrawable
+        if (existing != null) {
+            existing.updateColors(startColor, endColor)
+            existing.updateAngle(angleDeg)
+            if (existing.maskTextMode != maskTextMode) {
+               clock.background = ClockChipGradientDrawable(
+                   startColor = startColor,
+                   endColor = endColor,
+                   angleDeg = angleDeg,
+                   cornerRadiusPx = cornerPx,
+                   maskTextMode = maskTextMode,
+               )
+           }
+        } else {
+            clock.background = ClockChipGradientDrawable(
+                startColor = startColor,
+                endColor = endColor,
+                angleDeg = angleDeg,
+                cornerRadiusPx = cornerPx,
+                maskTextMode = maskTextMode,
+            )
+        }
+        clock.setPadding(chipLeftRightPadding, chipTopBottomPadding,
+            chipLeftRightPadding, chipTopBottomPadding)
+        clock.setTextAlignment(View.TEXT_ALIGNMENT_CENTER)
+        if (maskTextMode) {
+            clock.setStaticColor(true)
+            clock.setTextColor(Color.WHITE)
+            clock.setMaskTextMode(true)
+        } else {
+            clock.setMaskTextMode(false)
+            clock.setStaticColor(false)
         }
     }
 
@@ -469,14 +848,21 @@ class HomeStatusBarViewBinderImpl @Inject constructor() : HomeStatusBarViewBinde
     }
 
     companion object {
-        /** Animation durations for status bar. Used to be defined in the fragment */
-        const val FADE_IN_DURATION = 320
-        const val FADE_OUT_DURATION = 160
-        const val FADE_IN_DELAY = 50
+        private const val CHIP_STYLE_CUSTOM_GRADIENT = 13
+        private const val CHIP_STYLE_RR_FIRST = 14
+        private const val KEY_FLATLINE = "statusbar_clock_flatline"
+        // Transparent styles keep the clock's own color: the outlines and RR glass.
+        private val OUTLINE_CHIP_STYLES = setOf(2, 8, 17)
+        private const val GRADIENT_TEXT_STYLE_MASK = 1
 
         private const val CLOCK_POSITION_RIGHT = 0
         private const val CLOCK_POSITION_CENTER = 1
         private const val CLOCK_POSITION_LEFT = 2
+
+        /** Animation durations for status bar. Used to be defined in the fragment */
+        const val FADE_IN_DURATION = 320
+        const val FADE_OUT_DURATION = 160
+        const val FADE_IN_DELAY = 50
     }
 }
 

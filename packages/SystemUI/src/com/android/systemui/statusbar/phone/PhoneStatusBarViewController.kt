@@ -17,6 +17,7 @@ package com.android.systemui.statusbar.phone
 
 import android.app.StatusBarManager.WINDOW_STATUS_BAR
 import android.content.res.Resources
+import android.provider.Settings
 import android.util.Log
 import android.view.Display.DEFAULT_DISPLAY
 import android.view.GestureDetector
@@ -29,6 +30,7 @@ import com.android.systemui.Gefingerpoken
 import com.android.systemui.display.dagger.SystemUIDisplaySubcomponent.DisplayAware
 import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.res.R
+import com.android.systemui.rr.statusbar.DualRowOptions
 import com.android.systemui.scene.shared.flag.SceneContainerFlag
 import com.android.systemui.scene.ui.view.WindowRootView
 import com.android.systemui.shade.ShadeController
@@ -43,11 +45,12 @@ import com.android.systemui.statusbar.core.StatusBarEventForwardingModernization
 import com.android.systemui.statusbar.data.repository.StatusBarConfigurationController
 import com.android.systemui.statusbar.gesture.StatusBarLongPressGestureDetector
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider
+import com.android.systemui.statusbar.policy.BatteryController
 import com.android.systemui.statusbar.policy.Clock
 import com.android.systemui.statusbar.policy.ConfigurationController
-import com.android.systemui.statusbar.policy.Offset
 import com.android.systemui.statusbar.window.StatusBarWindowControllerStore
 import com.android.systemui.statusbar.window.StatusBarWindowStateController
+import com.android.systemui.tuner.TunerService
 import com.android.systemui.unfold.UNFOLD_STATUS_BAR
 import com.android.systemui.unfold.util.ScopedUnfoldTransitionProgressProvider
 import com.android.systemui.user.ui.viewmodel.StatusBarUserChipViewModel
@@ -87,7 +90,9 @@ private constructor(
     private val shadeExpansionTargetDisplayInteractor: ShadeExpansionTargetDisplayInteractor,
     private val lazyShadeDisplaysRepository: Lazy<ShadeDisplaysRepository>,
     private val statusBarWindowControllerStore: StatusBarWindowControllerStore,
-) : ViewController<PhoneStatusBarView>(view) {
+    private val tunerService: TunerService,
+    private val batteryController: BatteryController,
+) : ViewController<PhoneStatusBarView>(view), TunerService.Tunable {
 
     private lateinit var clock: Clock
     private lateinit var clockCenter: Clock
@@ -97,6 +102,11 @@ private constructor(
 
     private val shadeInvocationSplitRatio: Float =
         resources.getFloat(R.dimen.config_invocationGestureSplitRatio)
+
+    private val dualRows = DualRowOptions()
+    private var extraStartDp = 0
+    private var extraTopDp = 0
+    private var extraEndDp = 0
 
     // Creates a [View.OnTouchListener] that only handles mouse click events.
     private fun createMouseClickListener(onClick: () -> Unit): View.OnTouchListener =
@@ -204,6 +214,30 @@ private constructor(
         }
         progressProvider?.setReadyToHandleTransition(true)
         configurationController.addCallback(configurationListener)
+
+        tunerService.addTunable(this, STATUSBAR_EXTRA_PADDING_START)
+        tunerService.addTunable(this, STATUSBAR_EXTRA_PADDING_TOP)
+        tunerService.addTunable(this, STATUSBAR_EXTRA_PADDING_END)
+        mView.setBatteryLine(batteryController, darkIconDispatcher)
+        tunerService.addTunable(this, *DualRowOptions.KEYS)
+    }
+
+    override fun onTuningChanged(key: String?, newValue: String?) {
+        if (key != null && dualRows.set(key, newValue)) {
+            mView.setDualRows(dualRows)
+            return
+        }
+        when (key) {
+            STATUSBAR_EXTRA_PADDING_START ->
+                extraStartDp = TunerService.parseInteger(newValue, 0)
+            STATUSBAR_EXTRA_PADDING_TOP ->
+                extraTopDp = TunerService.parseInteger(newValue, 0)
+            STATUSBAR_EXTRA_PADDING_END ->
+                extraEndDp = TunerService.parseInteger(newValue, 0)
+            else -> return
+        }
+
+        mView.setExtraStatusBarPaddingDp(extraStartDp, extraTopDp, extraEndDp)
     }
 
     private fun addCursorSupportToIconContainers() {
@@ -258,6 +292,7 @@ private constructor(
 
     @VisibleForTesting
     public override fun onViewDetached() {
+        tunerService.removeTunable(this)
         removeDarkReceivers()
         startSideContainer.setOnHoverListener(null)
         endSideContainer.setOnHoverListener(null)
@@ -317,8 +352,6 @@ private constructor(
             )
         }
     }
-
-    fun getPhoneStatusBarView(): View = mView
 
     private fun addDarkReceivers() {
         darkIconDispatcher.addDarkReceiver(clock)
@@ -447,22 +480,13 @@ private constructor(
         }
     }
 
-    inner class PhoneStatusBarBurnInProtectionHandler {
-        private val mStatusBarStartSideContent: View? =
-            mView.findViewById(R.id.status_bar_start_side_content)
-
-        private val mStatusBarEndSideContent: View? =
-            mView.findViewById(R.id.status_bar_end_side_content)
-
-        fun offsetStatusBar(startContentOffset: Offset, endContentOffset: Offset) {
-            mStatusBarStartSideContent?.translationX = startContentOffset.x.toFloat()
-            mStatusBarStartSideContent?.translationY = startContentOffset.y.toFloat()
-
-            mStatusBarEndSideContent?.translationX = endContentOffset.x.toFloat()
-            mStatusBarEndSideContent?.translationY = endContentOffset.y.toFloat()
-
-            mView.invalidate()
-        }
+    private companion object {
+        private const val STATUSBAR_EXTRA_PADDING_START =
+            "system:" + Settings.System.STATUSBAR_EXTRA_PADDING_START
+        private const val STATUSBAR_EXTRA_PADDING_TOP =
+            "system:" + Settings.System.STATUSBAR_EXTRA_PADDING_TOP
+        private const val STATUSBAR_EXTRA_PADDING_END =
+            "system:" + Settings.System.STATUSBAR_EXTRA_PADDING_END
     }
 
     class Factory
@@ -492,6 +516,8 @@ private constructor(
         private val shadeExpansionTargetDisplayInteractor: ShadeExpansionTargetDisplayInteractor,
         private val lazyShadeDisplaysRepository: Lazy<ShadeDisplaysRepository>,
         private val statusBarWindowControllerStore: StatusBarWindowControllerStore,
+        private val tunerService: TunerService,
+        private val batteryController: BatteryController,
     ) {
         fun create(view: PhoneStatusBarView): PhoneStatusBarViewController {
             return PhoneStatusBarViewController(
@@ -517,6 +543,8 @@ private constructor(
                 shadeExpansionTargetDisplayInteractor,
                 lazyShadeDisplaysRepository,
                 statusBarWindowControllerStore,
+                tunerService,
+                batteryController,
             )
         }
     }

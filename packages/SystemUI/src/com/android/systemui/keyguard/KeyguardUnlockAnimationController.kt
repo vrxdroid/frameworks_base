@@ -356,19 +356,9 @@ constructor(
                             surfacesBehind = null
                             openingWallpapers = null
                             closingWallpapers = null
-                            // If the exit animation is still running while the keyguard is
-                            // showing, the swipe was cancelled before the exit animation runner
-                            // could be cancelled. Ask for the keyguard to be shown again,
-                            // otherwise the LOCKSCREEN->GONE transition started by
-                            // keyguardGoingAway finishes while the keyguard is still showing.
-                            val showKeyguard =
-                                keyguardStateController.isShowing &&
-                                    keyguardViewMediator
-                                        .get()
-                                        .isAnimatingBetweenKeyguardAndSurfaceBehind
                             keyguardViewMediator
                                 .get()
-                                .finishSurfaceBehindRemoteAnimation(showKeyguard)
+                                .finishSurfaceBehindRemoteAnimation(false /* cancelled */)
                         } else {
                             Log.d(
                                 TAG,
@@ -755,13 +745,13 @@ constructor(
                 LAUNCHER_ICONS_ANIMATION_DURATION_MS, /* duration */
                 CANNED_UNLOCK_START_DELAY_MS, /* startDelay */
             )
-        } catch (e: Exception) {
+        } catch (e: DeadObjectException) {
             // Hello! If you are here investigating a bug where Launcher is blank (no icons)
             // then the below assumption about Launcher's destruction was incorrect. This
             // would mean prepareToUnlock was called (blanking Launcher in preparation for
             // the beginning of the unlock animation), but then somehow we were unable to
             // call playUnlockAnimation to animate the icons back in.
-            Log.d(
+            Log.e(
                 TAG,
                 "launcherUnlockAnimationController was dead, but non-null. " +
                     "Catching exception as this should mean Launcher is in the process " +

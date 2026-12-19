@@ -475,6 +475,7 @@ constructor(
             return
         }
 
+        if (isDeviceInPocket) return
         if (repository.isLockedOut.value && !isBypassEnabled.value) {
             faceAuthenticationStatusOverride.value =
                 ErrorFaceAuthenticationStatus(
@@ -482,7 +483,6 @@ constructor(
                     context.resources.getString(R.string.keyguard_face_unlock_unavailable),
                 )
         } else {
-        if (isDeviceInPocket) return
             faceAuthenticationStatusOverride.value = null
             faceAuthenticationLogger.authRequested(uiEvent)
             repository.requestAuthenticate(uiEvent, fallbackToDetection = fallbackToDetect)

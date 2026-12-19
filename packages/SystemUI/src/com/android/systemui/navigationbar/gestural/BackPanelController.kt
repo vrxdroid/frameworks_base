@@ -20,13 +20,18 @@ import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Point
+import android.graphics.Rect
 import android.os.Handler
+import android.os.HandlerExecutor
+import android.os.UserHandle
+import android.provider.Settings
 import android.util.Log
 import android.util.MathUtils
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.VelocityTracker
+import android.view.View
 import android.view.ViewConfiguration
 import android.view.WindowManager
 import androidx.annotation.VisibleForTesting
@@ -36,19 +41,25 @@ import androidx.dynamicanimation.animation.DynamicAnimation
 import com.android.internal.jank.Cuj
 import com.android.internal.jank.InteractionJankMonitor
 import com.android.internal.util.LatencyTracker
+import com.android.systemui.dagger.qualifiers.Background
 import com.android.systemui.plugins.NavigationEdgeBackPlugin
+import com.android.systemui.rr.backarrow.BackArrowSettings
 import com.android.systemui.statusbar.VibratorHelper
 import com.android.systemui.statusbar.policy.ConfigurationController
 import com.android.systemui.util.ViewController
 import com.android.systemui.util.time.SystemClock
+import com.android.wm.shell.shared.handles.RegionSamplingHelper
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
 import java.io.PrintWriter
+import java.util.concurrent.Executor
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sign
+import lineageos.providers.LineageSettings
+import org.lineageos.internal.util.DeviceKeysConstants.Action
 
 private const val TAG = "BackPanelController"
 private const val ENABLE_FAILSAFE = true
@@ -92,6 +103,7 @@ constructor(
     private val configurationController: ConfigurationController,
     latencyTracker: LatencyTracker,
     private val interactionJankMonitor: InteractionJankMonitor,
+    @Background private val samplingExecutor: Executor,
 ) : ViewController<BackPanel>(BackPanel(context, latencyTracker)), NavigationEdgeBackPlugin {
 
     @AssistedFactory
@@ -106,6 +118,11 @@ constructor(
     @VisibleForTesting internal var params: EdgePanelParams = EdgePanelParams(resources)
     @VisibleForTesting internal var currentState: GestureState = GestureState.GONE
     private var previousState: GestureState = GestureState.GONE
+
+    private var regionSamplingHelper: RegionSamplingHelper? = null
+    private val samplingRect = Rect()
+    private var leftInset = 0
+    private var rightInset = 0
 
     // Screen attributes
     private lateinit var layoutParams: WindowManager.LayoutParams
@@ -159,11 +176,12 @@ constructor(
 
     internal val failsafeRunnable = Runnable { onFailsafe() }
 
-    private var isExtendedSwipe = false
     private var longSwipeThreshold = 0f
-    private var wasAlmostLongSwipe = false
+    private var triggerLongSwipe = false
+    private var isLongSwipeEnabled = false
 
-    private var backArrowVisibility = false
+    private var backArrowVisibility = true
+
     private var edgeHapticEnabled = true
 
     internal enum class GestureState {
@@ -263,6 +281,23 @@ constructor(
         updateArrowState(GestureState.GONE, force = true)
         updateRestingArrowDimens()
         configurationController.addCallback(configurationListener)
+        regionSamplingHelper = RegionSamplingHelper(
+            mView,
+            object : RegionSamplingHelper.SamplingCallback {
+                override fun onRegionDarknessChanged(isRegionDark: Boolean) {
+                    mView.setIsDark(!isRegionDark)
+                }
+                override fun getSampledRegion(sampledView: View): Rect {
+                    return samplingRect
+                }
+                override fun isSamplingEnabled(): Boolean {
+                    return mView.sampleBackdrop && context.displayId == 0
+                }
+            },
+            HandlerExecutor(mainHandler),
+            samplingExecutor
+        )
+        regionSamplingHelper?.setWindowVisible(true)
     }
 
     /** Update the arrow direction. The arrow should point the same way for both panels. */
@@ -274,14 +309,11 @@ constructor(
         configurationController.removeCallback(configurationListener)
     }
 
-    override fun setLongSwipeEnabled(enabled: Boolean) {
-        isExtendedSwipe = enabled
-    }
-
     override fun onMotionEvent(event: MotionEvent) {
         velocityTracker!!.addMovement(event)
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                updateArrowStyle()
                 cancelAllPendingAnimations()
                 startX = event.x
                 startY = event.y
@@ -293,13 +325,17 @@ constructor(
                 startIsLeft = mView.isLeftPanel
                 hasPassedDragSlop = false
                 mView.resetStretch()
+                regionSamplingStart()
+                mView.triggerLongSwipe = false
             }
             MotionEvent.ACTION_MOVE -> {
                 if (dragSlopExceeded(event.x, startX)) {
+                    mView.triggerLongSwipe = triggerLongSwipe
                     handleMoveEvent(event)
                 }
             }
             MotionEvent.ACTION_UP -> {
+                mView.triggerLongSwipe = triggerLongSwipe
                 when (currentState) {
                     GestureState.ENTRY -> {
                         if (
@@ -355,16 +391,72 @@ constructor(
                     }
                 }
                 velocityTracker = null
+                regionSamplingStop()
             }
             MotionEvent.ACTION_CANCEL -> {
+                mView.triggerLongSwipe = triggerLongSwipe
                 // Receiving a CANCEL implies that something else intercepted
                 // the gesture, i.e., the user did not cancel their gesture.
                 // Therefore, disappear immediately, with minimum fanfare.
                 interactionJankMonitor.cancel(Cuj.CUJ_BACK_PANEL_ARROW)
                 updateArrowState(GestureState.GONE)
                 velocityTracker = null
+                regionSamplingStop()
             }
         }
+    }
+
+    fun regionSamplingStart() {
+        regionSamplingHelper?.start(samplingRect)
+    }
+
+    fun regionSamplingStop() {
+        regionSamplingHelper?.stop()
+    }
+
+    private fun updateArrowStyle() {
+        val resolver = context.contentResolver
+        val user = UserHandle.USER_CURRENT
+        mView.setStyle(
+            Settings.System.getStringForUser(resolver, BackArrowSettings.STYLE, user),
+            Settings.System.getStringForUser(resolver, BackArrowSettings.TINT, user),
+            Settings.System.getIntForUser(
+                resolver,
+                BackArrowSettings.SIZE,
+                BackArrowSettings.DEFAULT_SIZE,
+                user,
+            ),
+        )
+        mView.setLongSwipeAction(
+            LineageSettings.System.getIntForUser(
+                resolver,
+                LineageSettings.System.KEY_EDGE_LONG_SWIPE_ACTION,
+                Action.VOLUME_PANEL.ordinal,
+                user,
+            ),
+            Settings.System.getIntForUser(resolver, BackArrowSettings.LONG_SWIPE_ICON, 1, user) != 0,
+        )
+    }
+
+    fun updateSamplingRect() {
+        if (!mView.sampleBackdrop) return
+        val inset: Int = if (mView.isLeftPanel) {
+            leftInset
+        } else {
+            displaySize.x - rightInset - layoutParams.width
+        }
+        updateSamplingRect(inset, layoutParams.y, displaySize.x)
+    }
+
+    fun updateSamplingRect(left: Int, top: Int, width: Int) {
+        mView.getArrowBoundingBox().round(samplingRect)
+        samplingRect.offset(left, top)
+        if (samplingRect.right > width) {
+            samplingRect.offset(width - samplingRect.right, 0)
+        } else if (samplingRect.left < 0) {
+            samplingRect.offset(-samplingRect.left, 0)
+        }
+        regionSamplingHelper?.updateSamplingRect()
     }
 
     private fun cancelAllPendingAnimations() {
@@ -454,8 +546,6 @@ constructor(
         // How far in the x direction we are from the original touch ignoring motion that
         // occurs between the screen edge and the touch start.
         val xTranslation = max(0f, if (mView.isLeftPanel) x - startX else startX - x)
-        val touchTranslation = MathUtils.abs(x - startX);
-        val almostLongSwipe = isExtendedSwipe && (touchTranslation > longSwipeThreshold)
 
         // Compared to last time, how far we moved in the x direction. If <0, we are moving closer
         // to the edge. If >0, we are moving further from the edge
@@ -484,16 +574,7 @@ constructor(
         }
 
         updateArrowStateOnMove(yTranslation, xTranslation)
-        mView.setDrawDoubleArrow(almostLongSwipe)
-        if (wasAlmostLongSwipe != almostLongSwipe) {
-            wasAlmostLongSwipe = almostLongSwipe
-            if (almostLongSwipe) { 
-                performActivatedHapticFeedback()
-            } else { 
-                performDeactivatedHapticFeedback()
-            }
-        }
-    
+
         val gestureProgress =
             when (currentState) {
                 GestureState.ACTIVE -> fullScreenProgress(xTranslation)
@@ -511,8 +592,20 @@ constructor(
             }
         }
 
+        if (isLongSwipeEnabled) {
+            setTriggerLongSwipe(abs(xTranslation) > longSwipeThreshold)
+        }
+
+        mView.pull =
+            if (currentState == GestureState.ACTIVE) {
+                max(0f, xTranslation - previousXTranslationOnActiveOffset)
+            } else {
+                0f
+            }
+
         setArrowStrokeAlpha(gestureProgress)
         setVerticalTranslation(yOffset)
+        updateSamplingRect()
     }
 
     private fun setArrowStrokeAlpha(gestureProgress: Float?) {
@@ -645,6 +738,8 @@ constructor(
     override fun onDestroy() {
         cancelFailsafe()
         windowManager.removeView(mView)
+        regionSamplingHelper?.stop()
+        regionSamplingHelper = null
     }
 
     override fun setIsLeftPanel(isLeftPanel: Boolean) {
@@ -657,6 +752,11 @@ constructor(
             }
     }
 
+    override fun setInsets(insetLeft: Int, insetRight: Int) {
+        leftInset = insetLeft
+        rightInset = insetRight
+    }
+
     override fun setBackCallback(callback: NavigationEdgeBackPlugin.BackCallback) {
         backCallback = callback
     }
@@ -666,12 +766,37 @@ constructor(
         windowManager.addView(mView, layoutParams)
     }
 
+    override fun setLongSwipeEnabled(enabled: Boolean) {
+        longSwipeThreshold = if (enabled) MathUtils.min(
+            displaySize.x * 0.5f, layoutParams.width * 2.5f) else 0.0f
+        isLongSwipeEnabled = longSwipeThreshold > 0
+        setTriggerLongSwipe(isLongSwipeEnabled && triggerLongSwipe)
+    }
+
     override fun setBackArrowVisibility(enabled: Boolean) {
         backArrowVisibility = enabled
     }
 
     override fun setEdgeHapticEnabled(enabled: Boolean) {
         edgeHapticEnabled = enabled
+    }
+
+    private fun setTriggerLongSwipe(enabled: Boolean) {
+        if (triggerLongSwipe != enabled) {
+            triggerLongSwipe = enabled
+            if (edgeHapticEnabled) vibratorHelper.performHapticFeedback(
+                    mView,
+                    HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE
+            )
+            updateRestingArrowDimens()
+            // Whenever the trigger back state changes
+            // the existing translation animation should be cancelled
+            cancelFailsafe()
+            mView.cancelAnimations()
+            mView.triggerLongSwipe = triggerLongSwipe
+            updateConfiguration()
+            backCallback.setTriggerLongSwipe(triggerLongSwipe)
+        }
     }
 
     private fun isFlungAwayFromEdge(endX: Float, startX: Float = touchDeltaStartX): Boolean {
@@ -727,12 +852,12 @@ constructor(
         yPosition = max(yPosition, params.minArrowYPosition.toFloat())
         yPosition -= layoutParams.height / 2.0f
         layoutParams.y = MathUtils.constrain(yPosition.toInt(), 0, displaySize.y)
+        updateSamplingRect()
     }
 
     override fun setDisplaySize(displaySize: Point) {
         this.displaySize.set(displaySize.x, displaySize.y)
         fullyStretchedThreshold = min(displaySize.x.toFloat(), params.swipeProgressThreshold)
-        longSwipeThreshold = displaySize.x * 0.45f;
     }
 
     /** Updates resting arrow and background size not accounting for stretch */
@@ -890,6 +1015,11 @@ constructor(
         previousState = currentState
         currentState = newState
 
+        val committed =
+            currentState == GestureState.FLUNG || currentState == GestureState.COMMITTED
+        mView.setArmed(committed || currentState == GestureState.ACTIVE)
+        mView.committed = committed
+
         // First, update the jank tracker
         when (currentState) {
             GestureState.ENTRY -> {
@@ -908,13 +1038,17 @@ constructor(
             GestureState.COMMITTED -> {
                 // When flung, trigger back immediately but don't fire again
                 // once state resolves to committed.
-                if (previousState != GestureState.FLUNG) backCallback.triggerBack()
+                if (previousState != GestureState.FLUNG) backCallback.triggerBack(false)
             }
             GestureState.ENTRY,
             GestureState.INACTIVE -> {
+                setTriggerLongSwipe(false)
                 backCallback.setTriggerBack(false)
             }
             GestureState.ACTIVE -> {
+                if (triggerLongSwipe) {
+                    backCallback.triggerBack(false)
+                }
                 backCallback.setTriggerBack(true)
             }
             GestureState.GONE -> {}
@@ -928,7 +1062,7 @@ constructor(
                 mView.isVisible = false
             }
             GestureState.ENTRY -> {
-                mView.isVisible = if (backArrowVisibility) true else false
+                mView.isVisible = backArrowVisibility
 
                 updateRestingArrowDimens()
                 gestureEntryTime = systemClock.uptimeMillis()
@@ -936,7 +1070,7 @@ constructor(
             GestureState.ACTIVE -> {
                 previousXTranslationOnActiveOffset = previousXTranslation
                 updateRestingArrowDimens()
-                performActivatedHapticFeedback()
+                if (edgeHapticEnabled) performActivatedHapticFeedback()
                 val popVelocity =
                     if (previousState == GestureState.INACTIVE) {
                         POP_ON_INACTIVE_TO_ACTIVE_VELOCITY
@@ -957,14 +1091,14 @@ constructor(
 
                 mView.popOffEdge(POP_ON_INACTIVE_VELOCITY)
 
-                performDeactivatedHapticFeedback()
+                if (edgeHapticEnabled) performDeactivatedHapticFeedback()
                 updateRestingArrowDimens()
             }
             GestureState.FLUNG -> {
                 // Typically a vibration is only played while transitioning to ACTIVE. However there
                 // are instances where a fling to trigger back occurs while not in that state.
                 // (e.g. A fling is detected before crossing the trigger threshold.)
-                if (previousState != GestureState.ACTIVE) {
+                if (edgeHapticEnabled && (previousState != GestureState.ACTIVE)) {
                     performActivatedHapticFeedback()
                 }
                 mainHandler.postDelayed(POP_ON_FLING_DELAY) {
@@ -1008,7 +1142,6 @@ constructor(
     }
 
     private fun performDeactivatedHapticFeedback() {
-        if (!edgeHapticEnabled) return
         vibratorHelper.performHapticFeedback(
             mView,
             HapticFeedbackConstants.GESTURE_THRESHOLD_DEACTIVATE,
@@ -1016,7 +1149,6 @@ constructor(
     }
 
     private fun performActivatedHapticFeedback() {
-        if (!edgeHapticEnabled) return
         vibratorHelper.performHapticFeedback(
             mView,
             HapticFeedbackConstants.GESTURE_THRESHOLD_ACTIVATE,

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The Resurrected Remix Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="rr_island_charging_power">Power</string>
+    <string name="rr_island_charging_current">Current</string>
+    <string name="rr_island_charging_voltage">Voltage</string>
+    <string name="rr_island_charging_temperature">Temperature</string>
+    <string name="rr_island_charging_health">Health</string>
+    <string name="rr_island_charging_cycles">Cycles</string>
+    <string name="rr_island_charging_limit">Limit</string>
+    <string name="rr_island_charging_bypass_short">Bypass</string>
+    <string name="rr_island_charging_bypass_active">Bypass charging</string>
+    <string name="rr_island_charging_bypass_desc">Direct power \u00b7 battery idle</string>
+    <string name="rr_island_charging_soc_limit_held">Limit reached \u00b7 <xliff:g id="limit" example="80">%1$d</xliff:g>%%</string>
+    <string name="rr_island_charging_soc_limit_badge">Limit <xliff:g id="limit" example="80">%1$d</xliff:g>%%</string>
+    <string name="rr_island_left_earbud">Left</string>
+    <string name="rr_island_right_earbud">Right</string>
+    <string name="rr_island_earbuds_case">Case</string>
+    <string name="rr_island_screen_recording">Screen recording</string>
+    <string name="rr_island_screen_record_starting">Starting recording</string>
+    <string name="rr_island_stop">Stop</string>
+    <string name="rr_island_hide_pill">Hide pill</string>
+    <string name="rr_island_stopwatch">Stopwatch</string>
+    <string name="rr_island_stopwatch_running">Running</string>
+    <string name="rr_island_stopwatch_paused">Paused</string>
+    <string name="rr_island_ringer_ring">Ring</string>
+    <string name="rr_island_ringer_vibrate">Vibrate</string>
+    <string name="rr_island_charging_wireless">Wireless charging</string>
+    <string name="rr_island_bt_connected">Connected</string>
+    <string name="rr_island_bt_disconnect">Disconnect</string>
+    <string name="rr_island_bt_settings">Settings</string>
+    <string name="rr_island_hotspot">Hotspot</string>
+    <string name="rr_island_hotspot_on">On</string>
+    <string name="rr_island_hotspot_none">No devices connected</string>
+    <string name="rr_island_hotspot_one">1 device connected</string>
+    <string name="rr_island_hotspot_many"><xliff:g id="count" example="2">%1$d</xliff:g> devices connected</string>
+    <string name="rr_island_vpn">VPN</string>
+    <string name="rr_island_vpn_active">Connected</string>
+    <string name="rr_island_now_playing">Now Playing</string>
+    <string name="rr_island_like">Like</string>
+    <string name="rr_island_liked">Liked</string>
+    <string name="rr_island_play">Play</string>
+    <string name="rr_island_cast">Casting</string>
+    <string name="rr_island_cast_connected">Casting screen</string>
+    <string name="rr_island_cast_stop">Stop casting</string>
+    <string name="rr_island_low_battery">Low battery</string>
+    <string name="rr_island_low_battery_desc"><xliff:g id="percent" example="15">%1$d</xliff:g>%% remaining</string>
+    <string name="rr_island_battery_saver">Battery Saver</string>
+    <string name="rr_island_battery_saver_on">Battery Saver on</string>
+    <string name="rr_island_dnd">Do Not Disturb</string>
+    <string name="rr_island_dnd_short">DND</string>
+    <string name="rr_island_dnd_priority">Priority only</string>
+    <string name="rr_island_dnd_alarms">Alarms only</string>
+    <string name="rr_island_dnd_total">Total silence</string>
+    <string name="rr_island_dnd_off">Off</string>
+    <string name="rr_island_clipboard">Copied</string>
+    <string name="rr_island_clipboard_sensitive">Sensitive content copied</string>
+</resources>

@@ -137,7 +137,6 @@ import com.android.systemui.statusbar.notification.stack.NotificationChildrenCon
 import com.android.systemui.statusbar.notification.stack.NotificationChildrenContainerLogger;
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout;
 import com.android.systemui.statusbar.notification.stack.SwipeableView;
-import com.android.systemui.statusbar.NTForbiddenSwipeDownQSController;
 import com.android.systemui.statusbar.phone.KeyguardBypassController;
 import com.android.systemui.statusbar.policy.InflatedSmartReplyState;
 import com.android.systemui.statusbar.policy.RemoteInputView;
@@ -405,7 +404,7 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
 
     private void toggleExpansionState(View v, boolean shouldLogExpandClickMetric) {
         if (isBundle()
-            || (!shouldShowPublic() && (!mIsMinimized || isExpanded()) && isGroupRoot() && !NTForbiddenSwipeDownQSController.get(mContext).getForbiddenSwipeDownQS())) {
+                || (!shouldShowPublic() && (!mIsMinimized || isExpanded()) && isGroupRoot())) {
             mGroupExpansionChanging = true;
 
             final boolean wasExpanded =  mGroupExpansionManager.isGroupExpanded(mEntryAdapter);
@@ -4005,11 +4004,18 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
             // possible because collapsed Bundles don't preview their children unlike summaries.
             // It is important that backgrounds don't overlap during expansion since
             // notificationRowTransparency() introduced transparency.
-            mShowNoBackground = true;
+            // Catalyxx glass: the bundle is one piece of glass instead, its own background,
+            // behind its header and its children alike (who then show none), rather than the
+            // header's opaque color
+            mShowNoBackground = !isGlassOn();
             mChildrenContainer.updateHeaderForExpansion(mShowNoBackground);
         } else if (mIsSummaryWithChildren) {
-            mShowNoBackground = !mShowGroupBackgroundWhenExpanded && isGroupExpanded()
-                    && !isGroupExpansionChanging() && !isUserSwipingToExpandRow();
+            // Catalyxx glass: an expanded group stays one piece of glass, the summary's
+            // background, as when it's collapsed, rather than an opaque header over each child's
+            // own background
+            mShowNoBackground = !mShowGroupBackgroundWhenExpanded && !isGlassOn()
+                    && isGroupExpanded() && !isGroupExpansionChanging()
+                    && !isUserSwipingToExpandRow();
             mChildrenContainer.updateHeaderForExpansion(mShowNoBackground);
             List<ExpandableNotificationRow> children = mChildrenContainer.getAttachedChildren();
             for (int i = 0; i < children.size(); i++) {
@@ -4035,6 +4041,20 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         }
         updateOutline();
         updateBackground();
+    }
+
+    @Override
+    protected void onGlassOnChanged() {
+        super.onGlassOnChanged();
+        // Which of a group's backgrounds show depends on Catalyxx glass
+        if (mIsSummaryWithChildren) {
+            updateBackgroundForGroupState();
+            final List<ExpandableNotificationRow> children =
+                    mChildrenContainer.getAttachedChildren();
+            for (int i = 0; i < children.size(); i++) {
+                children.get(i).updateBackgroundForGroupState();
+            }
+        }
     }
 
     @Override
@@ -4713,9 +4733,22 @@ public class ExpandableNotificationRow extends ActivatableNotificationView
         // Row background should be opaque when it's displayed as a heads-up notification or
         // displayed on keyguard.
         // Also, for an unpinned HUN on the unlocked shade, the row bg should be transparent.
+        // Catalyxx glass keeps a heads-up see-through, over glass of its own.
         return super.usesTransparentBackground()
-                && !mustStayOnScreen()
+                && (!mustStayOnScreen() || isGlassOn())
                 && !(isChildInGroup() && !mNotificationParent.usesTransparentBackground())
-                && !mHeadsupDisappearRunning;
+                && (!mHeadsupDisappearRunning || isGlassOn());
+    }
+
+    @Override
+    protected boolean usesBlurredBackground() {
+        // A child sits on its group's glass rather than on glass of its own
+        return super.usesBlurredBackground() && !isChildInGroup();
+    }
+
+    @Override
+    protected boolean isGlassOverContent() {
+        // A heads-up over an app, also while it slides away
+        return isPinned() || mHeadsupDisappearRunning;
     }
 }

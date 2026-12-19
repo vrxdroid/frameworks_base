@@ -49,6 +49,9 @@ import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewCont
 import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewController.INDICATION_TYPE_SECURE_LOCK_DEVICE;
 import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewController.INDICATION_TYPE_TRUST;
 import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewController.INDICATION_TYPE_USER_LOCKED;
+import static android.service.notification.NotificationListenerService.REASON_CANCEL;
+import static android.service.notification.NotificationListenerService.REASON_CANCEL_ALL;
+import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewController.INDICATION_TYPE_NOW_PLAYING;
 import static com.android.systemui.keyguard.KeyguardIndicationRotateTextViewController.INDICATION_TYPE_WATCH_DISCONNECTED;
 import static com.android.systemui.keyguard.ScreenLifecycle.SCREEN_ON;
 import static com.android.systemui.log.core.LogLevel.ERROR;
@@ -56,6 +59,7 @@ import static com.android.systemui.plugins.FalsingManager.LOW_PENALTY;
 import static com.android.systemui.util.kotlin.JavaAdapterKt.collectFlow;
 
 import android.app.AlarmManager;
+import android.app.Notification;
 import android.app.admin.DevicePolicyManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -64,20 +68,21 @@ import android.content.IntentFilter;
 import android.content.pm.UserInfo;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
+import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.Drawable;
 import android.hardware.biometrics.BiometricSourceType;
+import android.util.Log;
 import android.os.BatteryManager;
 import android.os.Handler;
-import android.os.IBatteryPropertiesRegistrar;
 import android.os.Looper;
 import android.os.Message;
 import android.os.RemoteException;
-import android.os.ServiceManager;
-import android.os.SystemClock;
 import android.os.UserHandle;
+import android.service.notification.StatusBarNotification;
 import android.os.UserManager;
 import android.provider.Settings;
+import android.text.Spannable;
 import android.text.SpannableStringBuilder;
 import android.text.TextUtils;
 import android.text.format.Formatter;
@@ -124,26 +129,33 @@ import com.android.systemui.keyguard.util.IndicationHelper;
 import com.android.systemui.log.core.LogLevel;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
+import com.android.systemui.power.ScreenOnTime;
 import com.android.systemui.res.R;
+import com.android.systemui.rr.island.render.NowPlayingIcons;
+import com.android.systemui.rr.nowplaying.NowPlayingCover;
 import com.android.systemui.securelockdevice.domain.interactor.SecureLockDeviceInteractor;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.phone.FaceUnlockImageView;
+import com.android.systemui.statusbar.notification.collection.NotificationEntry;
+import com.android.systemui.statusbar.notification.collection.notifcollection.CommonNotifCollection;
+import com.android.systemui.statusbar.notification.collection.notifcollection.NotifCollectionListener;
 import com.android.systemui.statusbar.phone.KeyguardBypassController;
 import com.android.systemui.statusbar.phone.KeyguardIndicationTextView;
 import com.android.systemui.statusbar.phone.StatusBarKeyguardViewManager;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.user.domain.interactor.UserLogoutInteractor;
-import com.android.systemui.voltage.BatteryBarView;
 import com.android.systemui.util.AlarmTimeout;
 import com.android.systemui.util.concurrency.DelayableExecutor;
 import com.android.systemui.util.wakelock.SettableWakeLock;
 import com.android.systemui.util.wakelock.WakeLock;
-import com.android.systemui.util.ScrimUtils;
 
 import dagger.Lazy;
 
 import java.io.PrintWriter;
 import java.text.NumberFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 
@@ -167,11 +179,30 @@ public class KeyguardIndicationController {
     public static final String TAG = "KeyguardIndication";
     private static final boolean DEBUG_CHARGING_SPEED = false;
 
+    private static final String ACTION_AMBIENT_INDICATION_SHOW =
+            "com.google.android.ambientindication.action.AMBIENT_INDICATION_SHOW";
+    private static final String ACTION_AMBIENT_INDICATION_HIDE =
+            "com.google.android.ambientindication.action.AMBIENT_INDICATION_HIDE";
+    private static final String PERMISSION_AMBIENT_INDICATION =
+            "com.google.android.ambientindication.permission.AMBIENT_INDICATION";
+    /** ASI ambient-music channel + standalone Pixel Now Playing package. */
+    private static final String PKG_ASI = "com.google.android.as";
+    private static final String PKG_NOW_PLAYING = "com.google.android.apps.pixel.nowplaying";
+    private static final String CHANNEL_AMBIENT_MUSIC = "ambientmusic";
+    private static final String EXTRA_AMBIENT_TEXT =
+            "com.google.android.ambientindication.extra.TEXT";
+    private static final String EXTRA_AMBIENT_SONG_TITLE =
+            "com.google.android.ambientindication.extra.SONG_TITLE";
+    private static final String EXTRA_AMBIENT_ARTIST_NAME =
+            "com.google.android.ambientindication.extra.ARTIST_NAME";
+
     private static final int MSG_SHOW_ACTION_TO_UNLOCK = 1;
     private static final int MSG_RESET_ERROR_MESSAGE_ON_SCREEN_ON = 2;
     private static final int MSG_SHOW_RECOGNIZING_FACE = 3;
     private static final int MSG_HIDE_RECOGNIZING_FACE = 4;
     private static final long TRANSIENT_BIOMETRIC_ERROR_TIMEOUT = 1300;
+    private static final float NOW_PLAYING_ICON_DP = 16f;
+    private static final float NOW_PLAYING_COVER_DP = 18f;
     public static final long DEFAULT_MESSAGE_TIME = 3500;
     public static final long DEFAULT_HIDE_DELAY_MS =
             DEFAULT_MESSAGE_TIME + KeyguardIndicationTextView.Y_TRANSLATE_DURATION;
@@ -220,6 +251,15 @@ public class KeyguardIndicationController {
     private boolean mForceIsDismissible;
     private CharSequence mTrustGrantedIndication;
     private CharSequence mTransientIndication;
+    /** Song title for Ambient Now Playing, shown in the keyguard indication area (Charged). */
+    private CharSequence mNowPlayingText;
+    private CharSequence mNowPlayingSong;
+    private BroadcastReceiver mAmbientIndicationReceiver;
+    private NowPlayingCover.Listener mNowPlayingCoverListener;
+    private CommonNotifCollection mNotifCollection;
+    private NotifCollectionListener mNowPlayingNotifListener;
+    /** Active Now Playing notification keys — strip clears when this set empties after dismiss. */
+    private final java.util.HashSet<String> mNowPlayingNotifKeys = new java.util.HashSet<>();
     private CharSequence mTrustAgentErrorMessage;
     private CharSequence mBiometricMessage;
     private CharSequence mBiometricMessageFollowUp;
@@ -243,14 +283,14 @@ public class KeyguardIndicationController {
     private boolean mEnableBatteryDefender;
     private boolean mBatteryDead;
     private boolean mIncompatibleCharger;
-    private float mChargingWattage;
+    private int mChargingWattage;
+    private int mChargingCurrent;
+    private int mChargingVoltage;
+    private int mTemperature;
+    private int mOemRatedWatts;
     private int mBatteryLevel = -1;
     private boolean mBatteryPresent = true;
     protected long mChargingTimeRemaining;
-    private long mLastChargeTimeComputeMs;
-    private float mChargingCurrent;
-    private float mChargingVoltage;
-    private float mTemperature;
     private Pair<String, BiometricSourceType> mBiometricErrorMessageToShowOnScreenOn;
     private Set<Integer> mCoExFaceAcquisitionMsgIdsToShow;
     private final FaceHelpMessageDeferral mFaceAcquiredMessageDeferral;
@@ -258,17 +298,9 @@ public class KeyguardIndicationController {
 
     private boolean mFaceDetectionRunning;
 
-    private int mCurrentDivider;
-
     private boolean mHasDashCharger;
     private boolean mHasWarpCharger;
     private boolean mHasVoocCharger;
-
-    private IBatteryPropertiesRegistrar mBatteryPropertiesRegistrar;
-    private boolean mAlternateFastchargeInfoUpdate;
-
-    private BatteryBarView mBatteryBar;
-    private View mTransparentView;
 
     private KeyguardUpdateMonitorCallback mUpdateMonitorCallback;
 
@@ -373,7 +405,8 @@ public class KeyguardIndicationController {
             DeviceEntryFingerprintAuthInteractor deviceEntryFingerprintAuthInteractor,
             DeviceEntryFaceAuthInteractor deviceEntryFaceAuthInteractor,
             UserLogoutInteractor userLogoutInteractor,
-            Lazy<SecureLockDeviceInteractor> secureLockDeviceInteractor
+            Lazy<SecureLockDeviceInteractor> secureLockDeviceInteractor,
+            CommonNotifCollection notifCollection
     ) {
         mContext = context;
         mBroadcastDispatcher = broadcastDispatcher;
@@ -408,6 +441,7 @@ public class KeyguardIndicationController {
         mDeviceEntryFaceAuthInteractor = deviceEntryFaceAuthInteractor;
         mUserLogoutInteractor = userLogoutInteractor;
         mSecureLockDeviceInteractor = secureLockDeviceInteractor;
+        mNotifCollection = notifCollection;
 
         mFaceAcquiredMessageDeferral = faceHelpMessageDeferral.create();
 
@@ -463,16 +497,6 @@ public class KeyguardIndicationController {
 
         mStatusBarStateListener.onDozingChanged(mStatusBarStateController.isDozing());
         mStatusBarStateListener.onDreamingChanged(mStatusBarStateController.isDreaming());
-
-        mCurrentDivider = mContext.getResources().getInteger(R.integer.config_currentInfoDivider);
-
-        mAlternateFastchargeInfoUpdate =
-                    mContext.getResources().getBoolean(R.bool.config_alternateFastchargeInfoUpdate);
-        if (mAlternateFastchargeInfoUpdate) {
-            mBatteryPropertiesRegistrar =
-                    IBatteryPropertiesRegistrar.Stub.asInterface(
-                    ServiceManager.getService("batteryproperties"));
-        }
     }
 
     @Nullable
@@ -517,8 +541,7 @@ public class KeyguardIndicationController {
                 mStatusBarStateController,
                 mKeyguardLogger
         );
-        mTransparentView = indicationArea.findViewById(R.id.transparent_keyguard_view);
-        mBatteryBar = indicationArea.findViewById(R.id.battery_bar_view);
+        mRotateTextViewController.setPaused(!mVisible);
         updateDeviceEntryIndication(false /* animate */);
         updateOrganizedOwnedDevice();
         if (mBroadcastReceiver == null) {
@@ -534,6 +557,9 @@ public class KeyguardIndicationController {
             intentFilter.addAction(Intent.ACTION_USER_REMOVED);
             mBroadcastDispatcher.registerReceiver(mBroadcastReceiver, intentFilter);
         }
+        registerAmbientIndicationReceiver();
+        registerNowPlayingNotifListener();
+        registerNowPlayingCoverListener();
 
         collectFlow(mIndicationArea,
                 mBiometricMessageInteractor.getCoExFaceAcquisitionMsgIdsToShow(),
@@ -562,6 +588,271 @@ public class KeyguardIndicationController {
         mHideBiometricMessageHandler.cancel();
         mHideTransientMessageHandler.cancel();
         mBroadcastDispatcher.unregisterReceiver(mBroadcastReceiver);
+        if (mAmbientIndicationReceiver != null) {
+            try {
+                mContext.unregisterReceiver(mAmbientIndicationReceiver);
+            } catch (IllegalArgumentException ignored) {
+                // already unregistered
+            }
+            mAmbientIndicationReceiver = null;
+        }
+        if (mNowPlayingNotifListener != null && mNotifCollection != null) {
+            mNotifCollection.removeCollectionListener(mNowPlayingNotifListener);
+            mNowPlayingNotifListener = null;
+        }
+        mNowPlayingNotifKeys.clear();
+        if (mNowPlayingCoverListener != null) {
+            NowPlayingCover.get(mContext).removeListener(mNowPlayingCoverListener);
+            mNowPlayingCoverListener = null;
+        }
+    }
+
+    private void registerNowPlayingCoverListener() {
+        if (mNowPlayingCoverListener != null) {
+            return;
+        }
+        mNowPlayingCoverListener = () -> mHandler.post(() -> {
+            if (!TextUtils.isEmpty(mNowPlayingText)) {
+                updateNowPlayingIndication(false);
+            }
+        });
+        NowPlayingCover.get(mContext).addListener(mNowPlayingCoverListener);
+    }
+
+    /**
+     * When the user swipes away the Now Playing notification, ASI often does not send
+     * AMBIENT_INDICATION_HIDE. Only clear the keyguard strip on explicit user cancel —
+     * ranking updates/reposts use remove+add and must not wipe the strip mid-song.
+     */
+    private void registerNowPlayingNotifListener() {
+        if (mNotifCollection == null || mNowPlayingNotifListener != null) {
+            return;
+        }
+        mNowPlayingNotifListener = new NotifCollectionListener() {
+            @Override
+            public void onEntryAdded(@NonNull NotificationEntry entry) {
+                trackNowPlayingNotif(entry, /* present= */ true, /* userDismissed= */ false);
+            }
+
+            @Override
+            public void onEntryUpdated(NotificationEntry entry) {
+                trackNowPlayingNotif(entry, /* present= */ true, /* userDismissed= */ false);
+            }
+
+            @Override
+            public void onEntryRemoved(@NonNull NotificationEntry entry, int reason) {
+                final boolean userDismissed =
+                        reason == REASON_CANCEL || reason == REASON_CANCEL_ALL;
+                trackNowPlayingNotif(entry, /* present= */ false, userDismissed);
+            }
+        };
+        mNotifCollection.addCollectionListener(mNowPlayingNotifListener);
+    }
+
+    private void trackNowPlayingNotif(
+            NotificationEntry entry, boolean present, boolean userDismissed) {
+        if (entry == null || entry.getSbn() == null) {
+            return;
+        }
+        if (!isNowPlayingNotification(entry.getSbn())) {
+            return;
+        }
+        final String key = entry.getKey();
+        final CharSequence notifText =
+                present ? extractNowPlayingTextFromNotif(entry.getSbn()) : null;
+        mHandler.post(() -> {
+            if (present) {
+                mNowPlayingNotifKeys.add(key);
+                // ASI sometimes sends AMBIENT_INDICATION_SHOW with empty TEXT while
+                // the song notif has a real title. Prefer notif title for the strip.
+                if (!TextUtils.isEmpty(notifText)
+                        && (TextUtils.isEmpty(mNowPlayingText)
+                                || !TextUtils.equals(mNowPlayingText, notifText))) {
+                    mNowPlayingText = notifText;
+                    updateNowPlayingIndication();
+                }
+            } else {
+                mNowPlayingNotifKeys.remove(key);
+                // System reposts/updates must not clear the strip. Only user swipe/clear-all.
+                if (userDismissed
+                        && mNowPlayingNotifKeys.isEmpty()
+                        && !TextUtils.isEmpty(mNowPlayingText)) {
+                    mNowPlayingText = null;
+                    updateNowPlayingIndication();
+                }
+            }
+        });
+    }
+
+    /**
+     * Song match notifications only.
+     */
+    private static boolean isNowPlayingNotification(StatusBarNotification sbn) {
+        final String pkg = sbn.getPackageName();
+        if (pkg == null) {
+            return false;
+        }
+        if (PKG_NOW_PLAYING.equals(pkg)) {
+            return true;
+        }
+        if (PKG_ASI.equals(pkg)) {
+            final Notification n = sbn.getNotification();
+            final String channel = n != null ? n.getChannelId() : null;
+            if (channel == null) {
+                return false;
+            }
+            final String ch = channel.toLowerCase(java.util.Locale.US);
+            return ch.contains(CHANNEL_AMBIENT_MUSIC)
+                    || ch.contains("musicnotification")
+                    || ch.contains("now_playing");
+        }
+        return false;
+    }
+
+    /**
+     * Build "Title • Artist" (or title alone) from a Now Playing notification.
+     * Handles "Song by Artist" and "Song - Artist" styles used by ASI / NP app.
+     */
+    @Nullable
+    private static CharSequence extractNowPlayingTextFromNotif(StatusBarNotification sbn) {
+        final Notification n = sbn.getNotification();
+        if (n == null || n.extras == null) {
+            return null;
+        }
+        CharSequence titleCs = n.extras.getCharSequence(Notification.EXTRA_TITLE);
+        CharSequence textCs = n.extras.getCharSequence(Notification.EXTRA_TEXT);
+        if (TextUtils.isEmpty(titleCs) && TextUtils.isEmpty(textCs)) {
+            return null;
+        }
+        final String title = titleCs != null ? titleCs.toString().trim() : "";
+        final String text = textCs != null ? textCs.toString().trim() : "";
+        // "Song by Artist"
+        final java.util.regex.Matcher by =
+                java.util.regex.Pattern.compile(
+                                "(.+?)\\s+by\\s+(.+)", java.util.regex.Pattern.CASE_INSENSITIVE)
+                        .matcher(title);
+        if (by.matches()) {
+            return by.group(1).trim() + " • " + by.group(2).trim();
+        }
+        // "Song - Artist" / en-dash
+        final String[] dash = title.split("\\s[-–]\\s", 2);
+        if (dash.length == 2
+                && !dash[0].isEmpty()
+                && !dash[1].isEmpty()) {
+            return dash[0].trim() + " • " + dash[1].trim();
+        }
+        if (!title.isEmpty() && !text.isEmpty() && !title.equals(text)) {
+            return title + " • " + text;
+        }
+        if (!title.isEmpty()) {
+            return title;
+        }
+        return text.isEmpty() ? null : text;
+    }
+
+    private void registerAmbientIndicationReceiver() {
+        if (mAmbientIndicationReceiver != null) {
+            return;
+        }
+        mAmbientIndicationReceiver = new BroadcastReceiver() {
+            @Override
+            public void onReceive(Context context, Intent intent) {
+                if (intent == null || intent.getAction() == null) {
+                    return;
+                }
+                final String action = intent.getAction();
+                mHandler.post(() -> handleAmbientIndication(action, intent));
+            }
+        };
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(ACTION_AMBIENT_INDICATION_SHOW);
+        filter.addAction(ACTION_AMBIENT_INDICATION_HIDE);
+        mContext.registerReceiverAsUser(
+                mAmbientIndicationReceiver,
+                UserHandle.ALL,
+                filter,
+                PERMISSION_AMBIENT_INDICATION,
+                mHandler,
+                Context.RECEIVER_EXPORTED);
+    }
+
+    private void handleAmbientIndication(String action, Intent intent) {
+        if (ACTION_AMBIENT_INDICATION_HIDE.equals(action)) {
+            mNowPlayingText = null;
+            mNowPlayingSong = null;
+            updateNowPlayingIndication();
+            return;
+        }
+        if (!ACTION_AMBIENT_INDICATION_SHOW.equals(action)) {
+            return;
+        }
+        CharSequence text = intent.getCharSequenceExtra(EXTRA_AMBIENT_TEXT);
+        CharSequence title = intent.getCharSequenceExtra(EXTRA_AMBIENT_SONG_TITLE);
+        CharSequence artist = intent.getCharSequenceExtra(EXTRA_AMBIENT_ARTIST_NAME);
+        CharSequence message = null;
+        if (!TextUtils.isEmpty(title) && !TextUtils.isEmpty(artist)) {
+            message = title + " • " + artist;
+        } else if (!TextUtils.isEmpty(title)) {
+            message = title;
+        } else if (!TextUtils.isEmpty(text)) {
+            message = text;
+        } else if (!TextUtils.isEmpty(artist)) {
+            message = artist;
+        }
+        mNowPlayingSong = !TextUtils.isEmpty(title) ? title : text;
+        mNowPlayingText = TextUtils.isEmpty(message) ? null : message;
+        updateNowPlayingIndication();
+    }
+
+    /**
+     * Inline leading glyph next to the song.
+     */
+    private CharSequence withNowPlayingIcon(CharSequence text, int tintColor) {
+        final float density = mContext.getResources().getDisplayMetrics().density;
+        final int style = NowPlayingIcons.style(mContext);
+        final Bitmap cover = style == NowPlayingIcons.ART
+                ? NowPlayingCover.get(mContext).coverFor(mNowPlayingSong) : null;
+        final Drawable icon;
+        if (cover != null) {
+            final int size = Math.round(NOW_PLAYING_COVER_DP * density);
+            icon = NowPlayingIcons.cover(cover, size, size * 0.22f);
+        } else {
+            icon = NowPlayingIcons.glyph(style, Math.round(NOW_PLAYING_ICON_DP * density));
+            icon.setTint(tintColor);
+        }
+        icon.setBounds(0, 0, icon.getIntrinsicWidth(), icon.getIntrinsicHeight());
+        final SpannableStringBuilder builder = new SpannableStringBuilder("  ");
+        builder.setSpan(new ImageSpan(icon, ImageSpan.ALIGN_CENTER), 0, 1,
+                Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        builder.append(text);
+        return builder;
+    }
+
+    private void updateNowPlayingIndication() {
+        updateNowPlayingIndication(true);
+    }
+
+    /**
+     * Songs are mostly matched with the screen off. The rotating text keeps what it gets while
+     * dozing and shows it on wake, so the song goes to it in every state.
+     */
+    private void updateNowPlayingIndication(boolean showAsap) {
+        if (mRotateTextViewController == null) {
+            return;
+        }
+        if (!TextUtils.isEmpty(mNowPlayingText)) {
+            mRotateTextViewController.updateIndication(
+                    INDICATION_TYPE_NOW_PLAYING,
+                    new KeyguardIndication.Builder()
+                            .setMessage(withNowPlayingIcon(mNowPlayingText,
+                                    getInitialTextColorState().getDefaultColor()))
+                            .setTextColor(getInitialTextColorState())
+                            .setMinVisibilityMillis(IMPORTANT_MSG_MIN_DURATION)
+                            .build(),
+                    showAsap);
+        } else {
+            mRotateTextViewController.hideIndication(INDICATION_TYPE_NOW_PLAYING);
+        }
     }
 
     public String getPowerChargingString() {
@@ -614,6 +905,8 @@ public class KeyguardIndicationController {
         updateLockScreenUserLockedMsg(userId);
         updateLockScreenTrustMsg(userId, getTrustGrantedIndication(), getTrustManagedIndication());
         updateLockScreenAlignmentMsg();
+        // Unlocking clears every message; the song stays until ASI hides it.
+        updateNowPlayingIndication(false);
         updateLockScreenLogoutView();
         updateLockScreenPersistentUnlockMsg();
         updateLockScreenAdaptiveAuthMsg(userId);
@@ -729,10 +1022,10 @@ public class KeyguardIndicationController {
     }
 
     private void updateLockScreenBatteryMsg(boolean animate) {
-        if (mPowerPluggedIn || mEnableBatteryDefender) {
+        if (mBatteryPresent && (mPowerPluggedIn || mEnableBatteryDefender)) {
             String powerIndication = computePowerIndication();
             if (DEBUG_CHARGING_SPEED) {
-                powerIndication += ",  " + (mChargingWattage / mCurrentDivider) + " mW";
+                powerIndication += ",  " + (mChargingWattage / 1000) + " mW";
             }
 
             mKeyguardLogger.logUpdateBatteryIndication(powerIndication, mPowerPluggedIn);
@@ -745,7 +1038,7 @@ public class KeyguardIndicationController {
                     animate);
         } else {
             mKeyguardLogger.log(TAG, LogLevel.DEBUG, "hide battery indication");
-            // don't show the charging information if device isn't plugged in
+            // don't show the charging information
             mRotateTextViewController.hideIndication(INDICATION_TYPE_BATTERY);
         }
     }
@@ -930,8 +1223,7 @@ public class KeyguardIndicationController {
     }
 
     private void updateLockScreenLogoutView() {
-        // disable lock screen end session button
-        if (false && mUserLogoutInteractor.isPolicyManagerLogoutEnabled().getValue()) {
+        if (mUserLogoutInteractor.isPolicyManagerLogoutEnabled().getValue()) {
             mRotateTextViewController.updateIndication(
                     INDICATION_TYPE_LOGOUT,
                     new KeyguardIndication.Builder()
@@ -1046,6 +1338,9 @@ public class KeyguardIndicationController {
     public void setVisible(boolean visible) {
         mVisible = visible;
         mIndicationArea.setVisibility(visible ? VISIBLE : GONE);
+        if (mRotateTextViewController != null) {
+            mRotateTextViewController.setPaused(!visible);
+        }
         if (visible) {
             // If this is called after an error message was already shown, we should not clear it.
             // Otherwise the error message won't be shown
@@ -1265,27 +1560,16 @@ public class KeyguardIndicationController {
             return;
         }
 
-        boolean showBatteryBar = Settings.System.getIntForUser(mContext.getContentResolver(),
-                 Settings.System.CUSTOM_KEYGUARD_SHOW_BATTERY_BAR, 0, UserHandle.USER_CURRENT) == 1;
-        boolean showBatteryBarAlways = Settings.System.getIntForUser(mContext.getContentResolver(),
-                 Settings.System.CUSTOM_KEYGUARD_SHOW_BATTERY_BAR_ALWAYS, 0, UserHandle.USER_CURRENT) == 1;
         // A few places might need to hide the indication, so always start by making it visible
         mIndicationArea.setVisibility(VISIBLE);
 
         // Walk down a precedence-ordered list of what indication
         // should be shown based on device state
         if (mDozing) {
-            if (mBatteryBar != null) {
-                mBatteryBar.setVisibility(View.GONE);
-            }
-            if (mTransparentView != null) {
-               mTransparentView.setVisibility(View.GONE);
-            }
-
             boolean useMisalignmentColor = false;
             mLockScreenIndicationView.setVisibility(View.GONE);
             mTopIndicationView.setVisibility(VISIBLE);
-            CharSequence newIndication = "";
+            CharSequence newIndication;
             if (!TextUtils.isEmpty(mBiometricMessage)) {
                 newIndication = mBiometricMessage; // note: doesn't show mBiometricMessageFollowUp
             } else if (!TextUtils.isEmpty(mTransientIndication)) {
@@ -1303,105 +1587,30 @@ public class KeyguardIndicationController {
                 return;
             } else if (mPowerPluggedIn || mEnableBatteryDefender) {
                 newIndication = computePowerIndication();
-                if (mBatteryBar != null && (showBatteryBar || showBatteryBarAlways)) {
-                    mBatteryBar.setVisibility(View.VISIBLE);
-                    mBatteryBar.setBatteryPercent(mBatteryLevel);
-                    mBatteryBar.setBarColor(Color.WHITE);
-                    if (mTransparentView != null) {
-                        if (ambientShowSettingsIcon()) {
-                            mTransparentView.setVisibility(View.VISIBLE);
-                        } else {
-                            mTransparentView.setVisibility(View.GONE);
-                        }
-                    }
-                 }
             } else {
-                String batteryLevel = NumberFormat.getPercentInstance().format(mBatteryLevel / 100f);
-                String batteryTemp = com.android.internal.util.voltage.VoltageUtils.batteryTemperature(mContext, false);
-
-                Drawable batteryIcon = mContext.getDrawable(R.drawable.ic_ambient_battery);
-                Drawable cpuIcon = mContext.getDrawable(R.drawable.ic_ambient_cpu);
-                Drawable temperatureIcon = mContext.getDrawable(R.drawable.ic_ambient_temperature);
-
-                if (batteryIcon != null) {
-                    batteryIcon.setBounds(0, 0, batteryIcon.getIntrinsicWidth(), batteryIcon.getIntrinsicHeight());
-                }
-
-                if (cpuIcon != null) {
-                    cpuIcon.setBounds(0, 0, cpuIcon.getIntrinsicWidth(), cpuIcon.getIntrinsicHeight());
-                }
-
-                if (temperatureIcon != null) {
-                    temperatureIcon.setBounds(0, 0, temperatureIcon.getIntrinsicWidth(), temperatureIcon.getIntrinsicHeight());
-                }
-
-                SpannableStringBuilder indicationBuilder = new SpannableStringBuilder();
-
-                switch (getAmbientShowSettings()) {
-                    case 1: // Show battery level
-                        appendIcons(indicationBuilder, batteryLevel, batteryIcon, ambientShowSettingsIcon());
-                        newIndication = indicationBuilder;
-                        break;
-
-                    case 2: // Battery level & battery temperature
-                        appendIcons(indicationBuilder, batteryLevel, batteryIcon, ambientShowSettingsIcon());
-                        appendWithSeparator(indicationBuilder, " | ");
-                        appendIcons(indicationBuilder, batteryTemp, temperatureIcon, ambientShowSettingsIcon());
-                        newIndication = indicationBuilder;
-                        break;
-
-                    case 3: // Battery level, battery temperature & CPU temperature
-                        String cpuTemp = com.android.internal.util.voltage.VoltageUtils.getCPUTemp(mContext);
-                        appendIcons(indicationBuilder, batteryLevel, batteryIcon, ambientShowSettingsIcon());
-                        appendWithSeparator(indicationBuilder, " | ");
-                        appendIcons(indicationBuilder, batteryTemp, temperatureIcon, ambientShowSettingsIcon());
-                        appendWithSeparator(indicationBuilder, " | ");
-                        appendIcons(indicationBuilder, cpuTemp, cpuIcon, ambientShowSettingsIcon());
-                        newIndication = indicationBuilder;
-                        break;
-
-                    case 0: // Hidden
-                    default:
-                        newIndication = "";
-                        break;
-                }
-
-                if (mBatteryBar != null && showBatteryBarAlways) {
-                    mBatteryBar.setVisibility(View.VISIBLE);
-                    mBatteryBar.setBatteryPercent(mBatteryLevel);
-                    mBatteryBar.setBarColor(Color.WHITE);
-                    if (mTransparentView != null) {
-                        if (ambientShowSettingsIcon()) {
-                            mTransparentView.setVisibility(View.VISIBLE);
-                        } else {
-                            mTransparentView.setVisibility(View.GONE);
-                        }
-                    }
-                }
-             }
+                newIndication = NumberFormat.getPercentInstance()
+                        .format(mBatteryLevel / 100f);
+            }
 
             if (!TextUtils.equals(mTopIndicationView.getText(), newIndication)) {
                 mWakeLock.setAcquired(true);
-                KeyguardIndication indication = null;
-            if (!TextUtils.isEmpty(newIndication)) {
-                 final KeyguardIndication.Builder builder = new KeyguardIndication.Builder()
-                          .setMessage(newIndication)
-                          .setTextColor(ColorStateList.valueOf(
-                                  useMisalignmentColor
-                                      ? mContext.getColor(R.color.misalignment_text_color)
-                                      : Color.WHITE));
-                 if (mBiometricMessage != null && newIndication == mBiometricMessage
-                          || mBiometricMessageFollowUp != null
-                          && newIndication == mBiometricMessageFollowUp) {
-                     builder.setForceAccessibilityLiveRegionAssertive();
-                 }
-                     indication = builder.build();
-                 }
+                final KeyguardIndication.Builder builder = new KeyguardIndication.Builder()
+                        .setMessage(newIndication)
+                        .setTextColor(ColorStateList.valueOf(
+                                useMisalignmentColor
+                                        ? mContext.getColor(R.color.misalignment_text_color)
+                                        : Color.WHITE));
+                if (mBiometricMessage != null && newIndication == mBiometricMessage
+                        || mBiometricMessageFollowUp != null
+                        && newIndication == mBiometricMessageFollowUp) {
+                    builder.setForceAccessibilityLiveRegionAssertive();
+                }
 
-                 mTopIndicationView.switchIndication(newIndication, indication, animate,
-                         () -> mWakeLock.setAcquired(false));
-             }
-             return;
+                mTopIndicationView.switchIndication(newIndication,
+                        builder.build(),
+                        true, () -> mWakeLock.setAcquired(false));
+            }
+            return;
         }
 
         // LOCK SCREEN
@@ -1409,28 +1618,6 @@ public class KeyguardIndicationController {
         mTopIndicationView.setText(null);
         mLockScreenIndicationView.setVisibility(View.VISIBLE);
         updateLockScreenIndications(animate, getCurrentUser());
-    }
-
-    private int getAmbientShowSettings() {
-        return Settings.System.getIntForUser(mContext.getContentResolver(),
-            Settings.System.AMBIENT_SHOW_SETTINGS, 0, UserHandle.USER_CURRENT);
-    }
-
-    private boolean ambientShowSettingsIcon() {
-        return Settings.System.getIntForUser(mContext.getContentResolver(),
-            Settings.System.AMBIENT_SHOW_SETTINGS_ICONS, 0, UserHandle.USER_CURRENT) != 0;
-    }
-
-    private void appendIcons(SpannableStringBuilder builder, String text, Drawable icon, boolean showIcon) {
-        if (showIcon && icon != null) {
-            builder.append(" ");
-            builder.setSpan(new ImageSpan(icon), builder.length() - 1, builder.length(), builder.SPAN_INCLUSIVE_EXCLUSIVE);
-        }
-        builder.append(text);
-    }
-
-    private void appendWithSeparator(SpannableStringBuilder builder, String separator) {
-        builder.append(separator);
     }
 
     /**
@@ -1513,41 +1700,62 @@ public class KeyguardIndicationController {
                     : R.string.keyguard_plugged_in;
         }
 
-        String batteryInfo = "";
-        boolean showbatteryInfo = Settings.System.getIntForUser(mContext.getContentResolver(),
-            Settings.System.LOCKSCREEN_BATTERY_INFO, 1, UserHandle.USER_CURRENT) == 1;
-         if (showbatteryInfo) {
-            if (mChargingCurrent >= mCurrentDivider * 1000) {
-                batteryInfo = String.format("%.1f" , (mChargingCurrent / mCurrentDivider / 1000)) + "A";
-            } else if (mChargingCurrent > 0) {
-                batteryInfo = String.format("%.0f" , (mChargingCurrent / mCurrentDivider)) + "mA";
-            }
-            if (mChargingWattage > 0) {
-                batteryInfo = (batteryInfo == "" ? "" : batteryInfo + " · ") +
-                        String.format("%.1f" , (mChargingWattage / mCurrentDivider / 1000)) + "W";
-            }
-            if (mChargingVoltage > 0) {
-                batteryInfo = (batteryInfo == "" ? "" : batteryInfo + " · ") +
-                        String.format("%.1f", (mChargingVoltage / 1000 / 1000)) + "V";
-            }
-            if (mTemperature > 0) {
-                batteryInfo = (batteryInfo == "" ? "" : batteryInfo + " · ") +
-                        String.format("%.1f", (mTemperature / 10)) + "°C";
-            }
-            if (batteryInfo != "") {
-                batteryInfo = "\n" + batteryInfo;
-            }
-        }
-
+        final String chargingText;
         if (hasChargingTime) {
             String chargingTimeFormatted = Formatter.formatShortElapsedTimeRoundingUpToMinutes(
                     mContext, mChargingTimeRemaining);
-            String chargingText = mContext.getResources().getString(chargingId, chargingTimeFormatted,
+            chargingText = mContext.getResources().getString(chargingId, chargingTimeFormatted,
                     percentage);
-            return chargingText + batteryInfo;
         } else {
-            String chargingText =  mContext.getResources().getString(chargingId, percentage);
-            return chargingText + batteryInfo;
+            chargingText = mContext.getResources().getString(chargingId, percentage);
+        }
+        return applyOemRatedWatts(chargingText) + computeBatteryInfo();
+    }
+
+    /**
+     * Stock-OOS-style headline: turn "VOOC Charging" into e.g. "100W SuperVOOC Charging"
+     * when the adapter's rated wattage is known. The real input current is never exposed
+     * during VOOC, so like stock this shows the adapter rating as part of the label while
+     * the live battery-side details remain on the line below. No-op for other languages
+     * or chargers (string untouched when the marker or rating is absent).
+     */
+    private String applyOemRatedWatts(String chargingText) {
+        if (mOemRatedWatts > 0 && chargingText.contains("VOOC Charging")) {
+            return chargingText.replaceFirst("VOOC Charging",
+                    mOemRatedWatts + "W SuperVOOC Charging");
+        }
+        return chargingText;
+    }
+
+    private String computeBatteryInfo() {
+        List<String> details = new ArrayList<>();
+        if (Settings.System.getIntForUser(mContext.getContentResolver(),
+                Settings.System.LOCKSCREEN_BATTERY_INFO, 1, UserHandle.USER_CURRENT) == 1) {
+            addChargingDetails(details);
+        }
+        if (ScreenOnTime.isEnabled(mContext)) {
+            String sot = ScreenOnTime.label(mContext);
+            if (sot != null) {
+                details.add(sot);
+            }
+        }
+        return details.isEmpty() ? "" : "\n" + TextUtils.join(" · ", details);
+    }
+
+    private void addChargingDetails(List<String> details) {
+        if (mChargingCurrent >= 1_000_000) {
+            details.add(String.format(Locale.US, "%.1f", mChargingCurrent / 1_000_000f) + "A");
+        } else if (mChargingCurrent > 0) {
+            details.add(String.format(Locale.US, "%.0f", mChargingCurrent / 1000f) + "mA");
+        }
+        if (mChargingWattage > 0) {
+            details.add(String.format(Locale.US, "%.1f", mChargingWattage / 1_000_000f) + "W");
+        }
+        if (mChargingVoltage > 0) {
+            details.add(String.format(Locale.US, "%.1f", mChargingVoltage / 1_000_000f) + "V");
+        }
+        if (mTemperature > 0) {
+            details.add(String.format(Locale.US, "%.1f", mTemperature / 10f) + "°C");
         }
     }
 
@@ -1652,20 +1860,6 @@ public class KeyguardIndicationController {
         mRotateTextViewController.dump(pw, args);
     }
 
-    private final Runnable mUpdateInfo = new Runnable() {
-        public void run() {
-            long now = SystemClock.uptimeMillis();
-            long next = now + (1000 - now % 1000);
-            try {
-                mBatteryPropertiesRegistrar.scheduleUpdate();
-            } catch (RemoteException e) {
-            }
-            if (mHandler != null) {
-                mHandler.postAtTime(mUpdateInfo, next);
-            }
-        }
-    };
-
     protected ColorStateList getInitialTextColorState() {
         return mInitialTextColorState;
     }
@@ -1706,49 +1900,34 @@ public class KeyguardIndicationController {
             mPowerPluggedInDock = status.isPluggedInDock() && isChargingOrFull;
             mPowerPluggedIn = isPowerPluggedIn(status, isChargingOrFull);
             mPowerCharged = status.isCharged();
+            mChargingWattage = status.maxChargingWattage;
             mChargingCurrent = status.maxChargingCurrent;
             mChargingVoltage = status.maxChargingVoltage;
-            mChargingWattage = status.maxChargingWattage;
+            mTemperature = status.temperature;
+            final Intent stickyBattery = mContext.registerReceiver(null,
+                    new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
+            mOemRatedWatts = stickyBattery != null
+                    ? stickyBattery.getIntExtra(BatteryManager.EXTRA_OEM_CHARGER_WATTS, 0) : 0;
             mChargingSpeed = status.getChargingSpeed(mContext);
             mChargingStatus = status.chargingStatus;
             mBatteryLevel = status.level;
             mBatteryPresent = status.present;
-            mTemperature = status.temperature;
             mBatteryDefender = isBatteryDefender(status);
             mBatteryDead = status.isDead();
             // when the battery is overheated, device doesn't charge so only guard on pluggedIn:
             mEnableBatteryDefender = mBatteryDefender && status.isPluggedIn();
             mIncompatibleCharger = status.incompatibleCharger.orElse(false);
-            if (ScrimUtils.get().isKeyguardShowing()) {
-                try {
-                    if (mPowerPluggedIn) {
-                        long now = SystemClock.elapsedRealtime();
-                        if (mChargingTimeRemaining < 0 || !wasPluggedIn
-                                || now - mLastChargeTimeComputeMs >= 3000) {
-                            mChargingTimeRemaining = mBatteryInfo.computeChargeTimeRemaining();
-                            mLastChargeTimeComputeMs = now;
-                        }
-                    } else {
-                        mChargingTimeRemaining = -1;
-                    }
-                } catch (RemoteException e) {
-                    mKeyguardLogger.log(TAG, ERROR, "Error calling IBatteryStats", e);
-                    mChargingTimeRemaining = -1;
-                }
-            }
-            if (mAlternateFastchargeInfoUpdate && (wasPluggedIn != mPowerPluggedIn)) {
-                if (mPowerPluggedIn) {
-                    mUpdateInfo.run();
-                } else {
-                    mHandler.removeCallbacks(mUpdateInfo);
-                }
+            try {
+                mChargingTimeRemaining = mPowerPluggedIn
+                        ? mBatteryInfo.computeChargeTimeRemaining() : -1;
+            } catch (RemoteException e) {
+                mKeyguardLogger.log(TAG, ERROR, "Error calling IBatteryStats", e);
+                mChargingTimeRemaining = -1;
             }
 
             mKeyguardLogger.logRefreshBatteryInfo(isChargingOrFull, mPowerPluggedIn, mBatteryLevel,
                     mBatteryDefender);
-            if (ScrimUtils.get().isKeyguardShowing()) {
-                updateDeviceEntryIndication(!wasPluggedIn && mPowerPluggedInWired);
-            }
+            updateDeviceEntryIndication(!wasPluggedIn && mPowerPluggedInWired);
         }
 
         @Override

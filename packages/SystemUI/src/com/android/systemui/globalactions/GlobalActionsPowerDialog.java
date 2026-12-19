@@ -27,8 +27,7 @@ import android.view.WindowManager;
 import android.widget.ListAdapter;
 
 import androidx.constraintlayout.helper.widget.Flow;
-
-import com.android.systemui.statusbar.BlurUtils;
+import androidx.constraintlayout.widget.ConstraintLayout;
 
 /**
  * Creates a customized Dialog for displaying the Shut Down and Restart actions.
@@ -38,8 +37,7 @@ public class GlobalActionsPowerDialog {
     /**
      * Create a dialog for displaying Shut Down and Restart actions.
      */
-    public static Dialog create(@NonNull Context context, ListAdapter adapter,
-            BlurUtils blurUtils) {
+    public static Dialog create(@NonNull Context context, ListAdapter adapter) {
         ViewGroup listView = (ViewGroup) LayoutInflater.from(context).inflate(
                 com.android.systemui.res.R.layout.global_actions_power_dialog_flow, null);
 
@@ -65,6 +63,25 @@ public class GlobalActionsPowerDialog {
         }
         flow.setMaxElementsWrap(nElementsWrap);
 
+        // Make the dialog wide enough to fit a full row, as the dialog theme only gives it a
+        // fraction of the screen width
+        int columns = Math.min(nElementsWrap, nChildren);
+        if (columns > 0) {
+            int itemWidth = 0;
+            for (int i = 0; i < listView.getChildCount(); i++) {
+                View child = listView.getChildAt(i);
+                if (child == flow) {
+                    continue;
+                }
+                child.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+                itemWidth = Math.max(itemWidth, child.getMeasuredWidth());
+            }
+            int gap = res.getDimensionPixelSize(
+                    com.android.systemui.res.R.dimen.global_actions_lite_padding);
+            ((ConstraintLayout) listView).setMinWidth(columns * itemWidth + (columns - 1) * gap
+                    + listView.getPaddingLeft() + listView.getPaddingRight());
+        }
+
         Dialog dialog = new Dialog(context);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         dialog.setContentView(listView);
@@ -76,16 +93,6 @@ public class GlobalActionsPowerDialog {
                 com.android.systemui.res.R.drawable.global_actions_lite_background,
                 context.getTheme()));
         window.addFlags(WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM);
-        window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
-        if (blurUtils.supportsBlursOnWindows()) {
-            window.addFlags(WindowManager.LayoutParams.FLAG_BLUR_BEHIND);
-            int blurBehindRadius = context.getResources()
-                    .getDimensionPixelSize(com.android.systemui.res.R.dimen.max_window_blur_radius);
-            window.getAttributes().setBlurBehindRadius(blurBehindRadius);
-            window.setDimAmount(0.54f);
-        } else {
-            window.setDimAmount(0.88f);
-        }
 
         return dialog;
     }

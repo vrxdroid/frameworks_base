@@ -27,23 +27,26 @@ import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Resources;
 import android.content.res.TypedArray;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.Icon;
 import android.hardware.display.DisplayManagerGlobal;
 import android.media.AudioManager;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
-import android.provider.Settings;
 import android.util.DisplayUtils;
 import android.util.Log;
 import android.view.ContextThemeWrapper;
 import android.view.Display;
+import android.view.DisplayInfo;
 import android.view.OrientationEventListener;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -52,6 +55,7 @@ import android.widget.ImageView;
 import android.widget.TextView;
 
 import com.android.systemui.res.R;
+import com.android.systemui.rr.island.IslandRepository;
 import com.android.systemui.tristate.TriStateUiController;
 import com.android.systemui.tristate.TriStateUiController.UserActivityListener;
 import com.android.systemui.plugins.VolumeDialogController;
@@ -67,7 +71,7 @@ public class TriStateUiControllerImpl implements TriStateUiController,
     private static String TAG = "TriStateUiControllerImpl";
 
     public static final String ALERT_SLIDER_NOTIFICATIONS =
-            "system:" + Settings.System.ALERT_SLIDER_NOTIFICATIONS;
+            "system:alert_slider_notifications";
 
     private static final int MSG_DIALOG_SHOW = 1;
     private static final int MSG_DIALOG_DISMISS = 2;
@@ -101,9 +105,14 @@ public class TriStateUiControllerImpl implements TriStateUiController,
     private static final int MODE_ROTATION_0 = 641;
     private static final int MODE_ROTATION_90 = 642;
     private static final int MODE_ROTATION_270 = 643;
+    private static final int MODE_APP_LAUNCH = 650;
+    private static final int MODE_LABEL = 660;
 
     private static final String EXTRA_SLIDER_POSITION = "position";
     private static final String EXTRA_SLIDER_POSITION_VALUE = "position_value";
+    private static final String EXTRA_SLIDER_PACKAGE = "package";
+    private static final String EXTRA_SLIDER_LABEL = "label";
+    private static final String EXTRA_SLIDER_ICON = "icon";
 
     private static final int TRI_STATE_UI_POSITION_LEFT = 0;
     private static final int TRI_STATE_UI_POSITION_RIGHT = 1;
@@ -174,7 +183,11 @@ public class TriStateUiControllerImpl implements TriStateUiController,
     private boolean mShowing = false;
     private int mBackgroundColor = 0;
     private ImageView mTriStateIcon;
+    private ColorStateList mTriStateIconTint;
     private TextView mTriStateText;
+    private String mPositionPackage;
+    private CharSequence mPositionLabel;
+    private Icon mPositionIcon;
     private int mTriStateMode = -1;
     private int mPosition = -1;
     private int mPositionValue = -1;
@@ -185,29 +198,42 @@ public class TriStateUiControllerImpl implements TriStateUiController,
     private boolean mIntentActionSupported;
     private boolean mRingModeChanged;
     private boolean mSliderPositionChanged;
-    private boolean mAlertSliderNotification = true;
+    private boolean mAlertSliderNotification;
 
     private final BroadcastReceiver mSliderStateReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
             if (!mAlertSliderNotification) {
+                mRingModeChanged = false;
+                mSliderPositionChanged = false;
                 return;
             }
 
             String action = intent.getAction();
             if (mIntentActionSupported && action.equals(mIntentAction)) {
                 Bundle extras = intent.getExtras();
-                if (extras != null) {
-                    mPosition = extras.getInt(EXTRA_SLIDER_POSITION, -1);
-                    mPositionValue = extras.getInt(EXTRA_SLIDER_POSITION_VALUE, -1);
-                }
+                mPosition = extras.getInt(EXTRA_SLIDER_POSITION);
+                mPositionValue = extras.getInt(EXTRA_SLIDER_POSITION_VALUE);
+                mPositionPackage = extras.getString(EXTRA_SLIDER_PACKAGE);
+                mPositionLabel = extras.getCharSequence(EXTRA_SLIDER_LABEL);
+                mPositionIcon = extras.getParcelable(EXTRA_SLIDER_ICON, Icon.class);
                 mHandler.sendEmptyMessage(MSG_DIALOG_DISMISS);
                 mHandler.sendEmptyMessage(MSG_STATE_CHANGE);
+                mSliderPositionChanged = true;
                 Log.d(TAG, "received slider position " + mPosition
                                     + " with value " + mPositionValue);
-            } else if (action.equals(AudioManager.RINGER_MODE_CHANGED_ACTION)) {
+            } else if (!mIntentActionSupported && action.equals(AudioManager.RINGER_MODE_CHANGED_ACTION)) {
                 mHandler.sendEmptyMessage(MSG_DIALOG_DISMISS);
                 mHandler.sendEmptyMessage(MSG_STATE_CHANGE);
+                mRingModeChanged = true;
+            }
+
+            if (mRingModeChanged || mSliderPositionChanged) {
+                mRingModeChanged = false;
+                mSliderPositionChanged = false;
+                if (mTriStateMode != -1) {
+                    mHandler.sendEmptyMessageDelayed(MSG_DIALOG_SHOW, (long) DIALOG_DELAY);
+               }
             }
         }
     };
@@ -246,7 +272,7 @@ public class TriStateUiControllerImpl implements TriStateUiController,
             ConfigurationController configurationController,
             TunerService tunerService) {
         mContext =
-                new ContextThemeWrapper(context, R.style.qs_theme);
+                new ContextThemeWrapper(context, R.style.Theme_SystemUI_QuickSettings);
         mVolumeDialogController = volumeDialogController;
         mConfigurationController = configurationController;
         mTunerService = tunerService;
@@ -263,9 +289,10 @@ public class TriStateUiControllerImpl implements TriStateUiController,
         IntentFilter filter = new IntentFilter();
         if (mIntentActionSupported) {
             filter.addAction(mIntentAction);
+        } else {
+            filter.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
         }
-        filter.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
-        mContext.registerReceiver(mSliderStateReceiver, filter, Context.RECEIVER_EXPORTED);
+        mContext.registerReceiver(mSliderStateReceiver, filter, Context.RECEIVER_NOT_EXPORTED);
     }
 
     @Override
@@ -288,10 +315,7 @@ public class TriStateUiControllerImpl implements TriStateUiController,
     }
 
     private void checkOrientationType() {
-        Display display = mContext.getDisplay();
-        if (display == null) {
-            display = DisplayManagerGlobal.getInstance().getRealDisplay(0);
-        }
+        Display display = DisplayManagerGlobal.getInstance().getRealDisplay(0);
         if (display != null) {
             int rotation = display.getRotation();
             if (rotation != mOrientationType) {
@@ -323,7 +347,7 @@ public class TriStateUiControllerImpl implements TriStateUiController,
             mDialog.dismiss();
             mDialog = null;
         }
-        mDialog = new Dialog(mContext, R.style.qs_theme);
+        mDialog = new Dialog(mContext, R.style.Theme_SystemUI_QuickSettings);
         mShowing = false;
         mWindow = mDialog.getWindow();
         mWindow.requestFeature(Window.FEATURE_NO_TITLE);
@@ -350,6 +374,7 @@ public class TriStateUiControllerImpl implements TriStateUiController,
         mDialog.setContentView(R.layout.tri_state_dialog);
         mDialogView = (ViewGroup) mDialog.findViewById(R.id.tri_state_layout);
         mTriStateIcon = (ImageView) mDialog.findViewById(R.id.tri_state_icon);
+        mTriStateIconTint = mTriStateIcon != null ? mTriStateIcon.getImageTintList() : null;
         mTriStateText = (TextView) mDialog.findViewById(R.id.tri_state_text);
     }
 
@@ -469,11 +494,11 @@ public class TriStateUiControllerImpl implements TriStateUiController,
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_middle_dialog_position_l);
                         } else if (mPosition == POSITION_BOTTOM) {
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_down_dialog_position_l);
-                        } else if (mTriStateMode == RINGER_MODE_SILENT || mTriStateMode == MODE_SILENT) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_SILENT) {
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_up_dialog_position_l);
-                        } else if (mTriStateMode == RINGER_MODE_VIBRATE || mTriStateMode == MODE_VIBRATE) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_VIBRATE) {
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_middle_dialog_position_l);
-                        } else if (mTriStateMode == RINGER_MODE_NORMAL || mTriStateMode == MODE_RING || mTriStateMode == MODE_NONE) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_NORMAL) {
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_down_dialog_position_l);
                         }
                         bg = R.drawable.dialog_tri_state_middle_bg;
@@ -495,13 +520,13 @@ public class TriStateUiControllerImpl implements TriStateUiController,
                         } else if (mPosition == POSITION_BOTTOM) {
                             positionY += res.getDimensionPixelSize(R.dimen.tri_state_down_dialog_position);
                             bg = !isTsKeyRight ? R.drawable.right_dialog_tri_state_up_bg : R.drawable.left_dialog_tri_state_up_bg;
-                        } else if (mTriStateMode == RINGER_MODE_SILENT || mTriStateMode == MODE_SILENT) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_SILENT) {
                             positionY += res.getDimensionPixelSize(R.dimen.tri_state_up_dialog_position);
                             bg = !isTsKeyRight ? R.drawable.right_dialog_tri_state_down_bg : R.drawable.left_dialog_tri_state_down_bg;
-                        } else if (mTriStateMode == RINGER_MODE_VIBRATE || mTriStateMode == MODE_VIBRATE) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_VIBRATE) {
                             positionY += res.getDimensionPixelSize(R.dimen.tri_state_middle_dialog_position);
                             bg = R.drawable.dialog_tri_state_middle_bg;
-                        } else if (mTriStateMode == RINGER_MODE_NORMAL || mTriStateMode == MODE_RING || mTriStateMode == MODE_NONE) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_NORMAL) {
                             positionY += res.getDimensionPixelSize(R.dimen.tri_state_down_dialog_position);
                             bg = !isTsKeyRight ? R.drawable.right_dialog_tri_state_up_bg : R.drawable.left_dialog_tri_state_up_bg;
                         }
@@ -523,11 +548,11 @@ public class TriStateUiControllerImpl implements TriStateUiController,
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_middle_dialog_position_l);
                         } else if (mPosition == POSITION_BOTTOM) {
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_down_dialog_position_l);
-                        } else if (mTriStateMode == RINGER_MODE_SILENT || mTriStateMode == MODE_SILENT) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_SILENT) {
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_up_dialog_position_l);
-                        } else if (mTriStateMode == RINGER_MODE_VIBRATE || mTriStateMode == MODE_VIBRATE) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_VIBRATE) {
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_middle_dialog_position_l);
-                        } else if (mTriStateMode == RINGER_MODE_NORMAL || mTriStateMode == MODE_RING || mTriStateMode == MODE_NONE) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_NORMAL) {
                             positionX = res.getDimensionPixelSize(R.dimen.tri_state_down_dialog_position_l);
                         }
                         bg = R.drawable.dialog_tri_state_middle_bg;
@@ -548,13 +573,13 @@ public class TriStateUiControllerImpl implements TriStateUiController,
                         } else if (mPosition == POSITION_BOTTOM) {
                             positionY2 = res.getDimensionPixelSize(R.dimen.tri_state_down_dialog_position);
                             bg = isTsKeyRight ? R.drawable.right_dialog_tri_state_down_bg : R.drawable.left_dialog_tri_state_down_bg;
-                        } else if (mTriStateMode == RINGER_MODE_SILENT || mTriStateMode == MODE_SILENT) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_SILENT) {
                             positionY2 = res.getDimensionPixelSize(R.dimen.tri_state_up_dialog_position);
                             bg = isTsKeyRight ? R.drawable.right_dialog_tri_state_up_bg : R.drawable.left_dialog_tri_state_up_bg;
-                        } else if (mTriStateMode == RINGER_MODE_VIBRATE || mTriStateMode == MODE_VIBRATE) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_VIBRATE) {
                             positionY2 = res.getDimensionPixelSize(R.dimen.tri_state_middle_dialog_position);
                             bg = R.drawable.dialog_tri_state_middle_bg;
-                        } else if (mTriStateMode == RINGER_MODE_NORMAL || mTriStateMode == MODE_RING || mTriStateMode == MODE_NONE) {
+                        } else if (!mIntentActionSupported && mTriStateMode == RINGER_MODE_NORMAL) {
                             positionY2 = res.getDimensionPixelSize(R.dimen.tri_state_down_dialog_position);
                             bg = isTsKeyRight ? R.drawable.right_dialog_tri_state_down_bg : R.drawable.left_dialog_tri_state_down_bg;
                         }
@@ -562,7 +587,46 @@ public class TriStateUiControllerImpl implements TriStateUiController,
                         break;
                 }
                 if (mTriStateMode != -1) {
+                    if (mTriStateMode == MODE_APP_LAUNCH) {
+                        // App-launch slider mode: show the launched app's own
+                        // icon (untinted) and label instead of a fixed resource
+                        Drawable appIcon = null;
+                        CharSequence appLabel = null;
+                        if (mPositionPackage != null) {
+                            PackageManager pm = mContext.getPackageManager();
+                            try {
+                                ApplicationInfo ai =
+                                        pm.getApplicationInfo(mPositionPackage, 0);
+                                appIcon = ai.loadIcon(pm);
+                                appLabel = ai.loadLabel(pm);
+                            } catch (PackageManager.NameNotFoundException ignored) {
+                            }
+                        }
+                        if (mTriStateIcon != null) {
+                            if (appIcon != null) {
+                                mTriStateIcon.setImageTintList(null);
+                                mTriStateIcon.setImageDrawable(appIcon);
+                            } else {
+                                mTriStateIcon.setImageTintList(mTriStateIconTint);
+                                mTriStateIcon.setImageResource(
+                                        com.android.internal.R.drawable.sym_def_app_icon);
+                            }
+                        }
+                        if (mTriStateText != null) {
+                            mTriStateText.setText(appLabel != null ? appLabel
+                                    : res.getString(R.string.tristate_app_launch));
+                        }
+                    } else if (mTriStateMode == MODE_LABEL) {
+                        if (mTriStateIcon != null && mPositionIcon != null) {
+                            mTriStateIcon.setImageTintList(mTriStateIconTint);
+                            mTriStateIcon.setImageIcon(mPositionIcon);
+                        }
+                        if (mTriStateText != null && mPositionLabel != null) {
+                            mTriStateText.setText(mPositionLabel);
+                        }
+                    } else {
                     if (mTriStateIcon != null && iconId != 0) {
+                        mTriStateIcon.setImageTintList(mTriStateIconTint);
                         mTriStateIcon.setImageResource(iconId);
                     }
                     if (mTriStateText != null && textId != 0) {
@@ -575,6 +639,7 @@ public class TriStateUiControllerImpl implements TriStateUiController,
                         }
                         mTriStateText.setText(inputText);
                     }
+                    }
                     if (mDialogView != null && bg != 0) {
                         mDialogView.setBackgroundDrawable(res.getDrawable(bg));
                         mBackgroundColor = getAttrColor(com.android.internal.R.attr.colorSurface);
@@ -583,19 +648,34 @@ public class TriStateUiControllerImpl implements TriStateUiController,
                     mDialogPosition = positionY2;
                 }
 
-                final float scaleFactor = DisplayUtils.getScaleFactor(mContext);
+                final float scaleFactor = getScaleFactor();
 
                 positionY = res.getDimensionPixelSize(R.dimen.tri_state_dialog_padding);
                 mWindowLayoutParams.gravity = gravity;
                 mWindowLayoutParams.y = (int) ((positionY2 - positionY) * scaleFactor);
                 mWindowLayoutParams.x = (int) ((positionX - positionY) * scaleFactor);
                 mWindow.setAttributes(mWindowLayoutParams);
+                mHandler.sendEmptyMessageDelayed(MSG_RESET_SCHEDULE, DIALOG_TIMEOUT);
             }
         }
     }
 
+    // Current resolution vs. the panel's maximum, which the dialog positions are in.
+    private float getScaleFactor() {
+        DisplayInfo info = new DisplayInfo();
+        mContext.getDisplay().getDisplayInfo(info);
+        Display.Mode max = DisplayUtils.getMaximumResolutionDisplayMode(info.supportedModes);
+        return DisplayUtils.getPhysicalPixelDisplaySizeRatio(max.getPhysicalWidth(),
+                max.getPhysicalHeight(), info.getNaturalWidth(), info.getNaturalHeight());
+    }
+
     private void handleShow() {
         mHandler.removeMessages(MSG_DIALOG_SHOW);
+        // RR Island shows the move itself while it can be seen.
+        IslandRepository island = IslandRepository.Companion.getInstance();
+        if (island != null && island.showsSlider()) {
+            return;
+        }
         if (!mShowing) {
             registerOrientationListener(true);
             checkOrientationType();
@@ -604,9 +684,8 @@ public class TriStateUiControllerImpl implements TriStateUiController,
             if (mListener != null) {
                 mListener.onTriStateUserActivity();
             }
+            mHandler.sendEmptyMessageDelayed(MSG_RESET_SCHEDULE, DIALOG_TIMEOUT);
         }
-        mHandler.removeMessages(MSG_RESET_SCHEDULE);
-        mHandler.sendEmptyMessageDelayed(MSG_RESET_SCHEDULE, DIALOG_TIMEOUT);
     }
 
     private void handleDismiss() {
@@ -618,59 +697,28 @@ public class TriStateUiControllerImpl implements TriStateUiController,
         }
     }
 
-    private void applyRingerModeFromPositionValue(int positionValue) {
-        AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
-        if (am == null) return;
-        int targetRingerMode = -1;
-        switch (positionValue) {
-            case MODE_SILENT:
-            case RINGER_MODE_SILENT:
-                targetRingerMode = AudioManager.RINGER_MODE_SILENT;
-                break;
-            case MODE_VIBRATE:
-            case RINGER_MODE_VIBRATE:
-                targetRingerMode = AudioManager.RINGER_MODE_VIBRATE;
-                break;
-            case MODE_RING:
-            case MODE_NONE:
-            case RINGER_MODE_NORMAL:
-                targetRingerMode = AudioManager.RINGER_MODE_NORMAL;
-                break;
-        }
-        if (targetRingerMode != -1 && am.getRingerModeInternal() != targetRingerMode) {
-            am.setRingerModeInternal(targetRingerMode);
-        }
-    }
-
     private void handleStateChanged() {
         mHandler.removeMessages(MSG_STATE_CHANGE);
-        AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
-        boolean stateChanged = false;
-
-        if (mIntentActionSupported && mPositionValue != -1) {
-            applyRingerModeFromPositionValue(mPositionValue);
-            if (mPositionValue != mTriStateMode) {
-                mTriStateMode = mPositionValue;
-                stateChanged = true;
-            }
-        }
-
-        if (am != null) {
-            int ringerMode = am.getRingerModeInternal();
-            if (!mIntentActionSupported || mPositionValue == -1) {
-                if (ringerMode != mTriStateMode) {
-                    mTriStateMode = ringerMode;
-                    stateChanged = true;
-                }
-            }
-        }
-
-        if (stateChanged || !mShowing) {
+        // App-launch mode reports the same value (MODE_APP_LAUNCH) for every
+        // position, so force a layout refresh to pick up the new position
+        // and package
+        if (mIntentActionSupported && (mPositionValue != mTriStateMode
+                || mPositionValue == MODE_APP_LAUNCH || mPositionValue == MODE_LABEL)) {
+            mTriStateMode = mPositionValue;
             updateTriStateLayout();
             if (mListener != null) {
                 mListener.onTriStateUserActivity();
             }
-            mHandler.sendEmptyMessageDelayed(MSG_DIALOG_SHOW, DIALOG_DELAY);
+        } else if (!mIntentActionSupported) {
+            AudioManager am = (AudioManager) mContext.getSystemService(Context.AUDIO_SERVICE);
+            int ringerMode = am.getRingerModeInternal();
+            if (ringerMode != mTriStateMode) {
+                mTriStateMode = ringerMode;
+                updateTriStateLayout();
+                if (mListener != null) {
+                    mListener.onTriStateUserActivity();
+                }
+            }
         }
     }
 

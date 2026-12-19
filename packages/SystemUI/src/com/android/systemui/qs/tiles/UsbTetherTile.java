@@ -136,8 +136,7 @@ public class UsbTetherTile extends QSTileImpl<BooleanState> {
         state.value = mUsbTetherEnabled;
         state.label = mContext.getString(R.string.quick_settings_usb_tether_label);
         if (mIcon == null) {
-            mIcon = maybeLoadResourceIcon(
-                    R.drawable.ic_qs_usb_tether);
+            mIcon = maybeLoadResourceIcon(R.drawable.ic_qs_usb_tether);
         }
         state.icon = mIcon;
         state.state = !mUsbConnected ? Tile.STATE_UNAVAILABLE

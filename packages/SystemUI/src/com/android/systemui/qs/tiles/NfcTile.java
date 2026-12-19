@@ -25,7 +25,6 @@ import android.content.pm.PackageManager;
 import android.nfc.NfcAdapter;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.UserHandle;
 import android.provider.Settings;
 import android.service.quicksettings.Tile;
 import android.widget.Switch;
@@ -47,12 +46,11 @@ import com.android.systemui.qs.QsEventLogger;
 import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
-import com.android.systemui.statusbar.policy.KeyguardStateController;
 
 import javax.inject.Inject;
 
 /** Quick settings tile: Enable/Disable NFC **/
-public class NfcTile extends SecureQSTile<BooleanState> {
+public class NfcTile extends QSTileImpl<BooleanState> {
 
     public static final String TILE_SPEC = "nfc";
 
@@ -77,11 +75,10 @@ public class NfcTile extends SecureQSTile<BooleanState> {
             StatusBarStateController statusBarStateController,
             ActivityStarter activityStarter,
             QSLogger qsLogger,
-            BroadcastDispatcher broadcastDispatcher,
-            KeyguardStateController keyguardStateController
+            BroadcastDispatcher broadcastDispatcher
     ) {
         super(host, uiEventLogger, backgroundLooper, mainHandler, falsingManager, metricsLogger,
-                statusBarStateController, activityStarter, qsLogger, keyguardStateController);
+                statusBarStateController, activityStarter, qsLogger);
         mBroadcastDispatcher = broadcastDispatcher;
     }
 
@@ -97,8 +94,7 @@ public class NfcTile extends SecureQSTile<BooleanState> {
         mListening = listening;
         if (mListening) {
             mBroadcastDispatcher.registerReceiver(mNfcReceiver,
-                    new IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED),
-                    null, UserHandle.ALL);
+                    new IntentFilter(NfcAdapter.ACTION_ADAPTER_STATE_CHANGED));
         } else {
             mBroadcastDispatcher.unregisterReceiver(mNfcReceiver);
         }
@@ -125,11 +121,7 @@ public class NfcTile extends SecureQSTile<BooleanState> {
     }
 
     @Override
-    protected void handleClick(@Nullable Expandable expandable, boolean keyguardShowing) {
-        if (checkKeyguard(expandable, keyguardShowing)) {
-            return;
-        }
-
+    protected void handleClick(@Nullable Expandable expandable) {
         if (getAdapter() == null) {
             return;
         }
@@ -168,11 +160,7 @@ public class NfcTile extends SecureQSTile<BooleanState> {
 
     private NfcAdapter getAdapter() {
         if (mAdapter == null) {
-            try {
-                mAdapter = NfcAdapter.getDefaultAdapter(mContext);
-            } catch (UnsupportedOperationException e) {
-                mAdapter = null;
-            }
+            mAdapter = NfcAdapter.getDefaultAdapter(mContext.getApplicationContext());
         }
         return mAdapter;
     }

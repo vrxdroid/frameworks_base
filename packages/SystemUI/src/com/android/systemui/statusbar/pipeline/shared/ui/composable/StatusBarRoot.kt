@@ -89,11 +89,9 @@ import com.android.systemui.lifecycle.repeatWhenAttached
 import com.android.systemui.lifecycle.viewModel
 import com.android.systemui.plugins.DarkIconDispatcher
 import com.android.systemui.res.R
+import com.android.systemui.rr.statusbar.NetworkIconContainer
 import com.android.systemui.scene.ui.view.WindowRootView
 import com.android.systemui.shade.ui.composable.VariableDayDate
-import com.android.systemui.statusbar.NotificationListener
-import com.android.systemui.statusbar.OnGoingActionProgressComposeController
-import com.android.systemui.statusbar.OngoingActionProgress
 import com.android.systemui.statusbar.StatusBarAlwaysUseRegionSampling
 import com.android.systemui.statusbar.chips.ui.compose.OngoingActivityChips
 import com.android.systemui.statusbar.core.NewStatusBarIcons
@@ -101,7 +99,6 @@ import com.android.systemui.statusbar.core.StatusBarEventForwardingModernization
 import com.android.systemui.statusbar.core.StatusBarForDesktop
 import com.android.systemui.statusbar.events.domain.interactor.SystemStatusEventAnimationInteractor
 import com.android.systemui.statusbar.layout.ui.viewmodel.AppHandlesViewModel
-import com.android.systemui.statusbar.notification.headsup.HeadsUpManager
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.ConnectedDisplaysStatusBarNotificationIconViewStore
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.NotificationIconContainerStatusBarViewBinder
 import com.android.systemui.statusbar.notification.icon.ui.viewbinder.NotificationIconContainerViewBinder
@@ -123,7 +120,6 @@ import com.android.systemui.statusbar.pipeline.shared.ui.view.SystemStatusIconsL
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel
 import com.android.systemui.statusbar.pipeline.shared.ui.viewmodel.HomeStatusBarViewModel.HomeStatusBarViewModelFactory
 import com.android.systemui.statusbar.policy.Clock
-import com.android.systemui.statusbar.policy.KeyguardStateController
 import com.android.systemui.statusbar.systemstatusicons.SystemStatusIconsInCompose
 import com.android.systemui.statusbar.systemstatusicons.domain.interactor.SystemStatusIconBlocklistInteractor
 import com.android.systemui.statusbar.systemstatusicons.ui.compose.SystemStatusIcons
@@ -134,9 +130,6 @@ import javax.inject.Inject
 import kotlin.math.abs
 import kotlinx.coroutines.DisposableHandle
 import kotlinx.coroutines.awaitCancellation
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.collect
 
 /** Factory to simplify the dependency management for [StatusBarRoot] */
 @PerDisplaySingleton
@@ -157,17 +150,6 @@ constructor(
     @DisplayAware private val headlineViewModelFactory: HeadlineViewModel.Factory,
     private val statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
     private val shadeWindowRootView: WindowRootView,
-    private val notificationListener: NotificationListener,
-    private val keyguardStateController: KeyguardStateController,
-    private val headsUpManager: HeadsUpManager,
-    private val flashlightController: com.android.systemui.statusbar.policy.FlashlightController,
-    private val hotspotController: com.android.systemui.statusbar.policy.HotspotController,
-    private val zenModeController: com.android.systemui.statusbar.policy.ZenModeController,
-    private val batteryController: com.android.systemui.statusbar.policy.BatteryController,
-    private val nextAlarmController: com.android.systemui.statusbar.policy.NextAlarmController,
-    private val broadcastDispatcher: com.android.systemui.broadcast.BroadcastDispatcher,
-    private val caffeineController: com.android.systemui.statusbar.policy.CaffeineController,
-    private val notifSuppressController: com.android.systemui.statusbar.policy.NotificationSuppressController,
 ) {
     fun create(root: ViewGroup, andThen: (ViewGroup) -> Unit): ComposeView {
         val composeView = ComposeView(root.context)
@@ -192,17 +174,6 @@ constructor(
                         statusBarRegionSamplingViewModelFactory =
                             statusBarRegionSamplingViewModelFactory,
                         onViewCreated = andThen,
-                        notificationListener = notificationListener,
-                        keyguardStateController = keyguardStateController,
-                        headsUpManager = headsUpManager,
-                        flashlightController = flashlightController,
-                        hotspotController = hotspotController,
-                        zenModeController = zenModeController,
-                        batteryController = batteryController,
-                        nextAlarmController = nextAlarmController,
-                        broadcastDispatcher = broadcastDispatcher,
-                        caffeineController = caffeineController,
-                        notifSuppressController = notifSuppressController,
                         modifier = Modifier.sysUiResTagContainer(),
                     )
                 }
@@ -241,17 +212,6 @@ fun StatusBarRoot(
     eventAnimationInteractor: SystemStatusEventAnimationInteractor,
     statusBarRegionSamplingViewModelFactory: StatusBarRegionSamplingViewModel.Factory,
     onViewCreated: (ViewGroup) -> Unit,
-    notificationListener: NotificationListener,
-    keyguardStateController: KeyguardStateController,
-    headsUpManager: HeadsUpManager,
-    flashlightController: com.android.systemui.statusbar.policy.FlashlightController,
-    hotspotController: com.android.systemui.statusbar.policy.HotspotController,
-    zenModeController: com.android.systemui.statusbar.policy.ZenModeController,
-    batteryController: com.android.systemui.statusbar.policy.BatteryController,
-    nextAlarmController: com.android.systemui.statusbar.policy.NextAlarmController,
-    broadcastDispatcher: com.android.systemui.broadcast.BroadcastDispatcher,
-    caffeineController: com.android.systemui.statusbar.policy.CaffeineController,
-    notifSuppressController: com.android.systemui.statusbar.policy.NotificationSuppressController,
     modifier: Modifier = Modifier,
 ) {
     val displayId = parent.context.displayId
@@ -309,17 +269,6 @@ fun StatusBarRoot(
                     statusBarViewModel = statusBarViewModel,
                     iconViewStore = iconViewStore,
                     appHandlesViewModel = appHandlesViewModel,
-                    notificationListener = notificationListener,
-                    keyguardStateController = keyguardStateController,
-                    headsUpManager = headsUpManager,
-                    flashlightController = flashlightController,
-                    hotspotController = hotspotController,
-                    zenModeController = zenModeController,
-                    batteryController = batteryController,
-                    nextAlarmController = nextAlarmController,
-                    broadcastDispatcher = broadcastDispatcher,
-                    caffeineController = caffeineController,
-                    notifSuppressController = notifSuppressController,
                     context = context,
                 )
 
@@ -361,12 +310,26 @@ fun StatusBarRoot(
                         statusBarViewModel.iconBlockList,
                         iconController,
                     )
+                    val networkIcons =
+                        phoneStatusBarView.requireViewById<NetworkIconContainer>(
+                            R.id.statusIconsNetwork
+                        )
+                    networkIcons.bind(statusIconContainer, iconController) {
+                        darkIconManagerFactory.create(
+                            networkIcons,
+                            StatusBarLocation.HOME,
+                            darkIconDispatcher,
+                        )
+                    }
 
                     if (NewStatusBarIcons.isEnabled) {
                         addBatteryComposable(phoneStatusBarView, statusBarViewModel)
                         // Also adjust the paddings :)
                         SystemStatusIconsLayoutHelper.configurePaddingForNewStatusBarIcons(
                             phoneStatusBarView.requireViewById(R.id.statusIcons)
+                        )
+                        SystemStatusIconsLayoutHelper.configurePaddingForNewStatusBarIcons(
+                            networkIcons
                         )
                     }
                 }
@@ -448,17 +411,6 @@ private fun addStartSideComposable(
     statusBarViewModel: HomeStatusBarViewModel,
     iconViewStore: NotificationIconContainerViewBinder.IconViewStore?,
     appHandlesViewModel: AppHandlesViewModel,
-    notificationListener: NotificationListener,
-    keyguardStateController: KeyguardStateController,
-    headsUpManager: HeadsUpManager,
-    flashlightController: com.android.systemui.statusbar.policy.FlashlightController,
-    hotspotController: com.android.systemui.statusbar.policy.HotspotController,
-    zenModeController: com.android.systemui.statusbar.policy.ZenModeController,
-    batteryController: com.android.systemui.statusbar.policy.BatteryController,
-    nextAlarmController: com.android.systemui.statusbar.policy.NextAlarmController,
-    broadcastDispatcher: com.android.systemui.broadcast.BroadcastDispatcher,
-    caffeineController: com.android.systemui.statusbar.policy.CaffeineController,
-    notifSuppressController: com.android.systemui.statusbar.policy.NotificationSuppressController,
     context: Context,
 ) {
     val startSideExceptHeadsUp =
@@ -477,7 +429,9 @@ private fun addStartSideComposable(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                     )
                     .apply {
+                        if (showDate || ClockModernization.isEnabled) {
                             gravity = android.view.Gravity.CENTER_VERTICAL
+                        }
                     }
 
             setContent {
@@ -570,32 +524,7 @@ private fun addStartSideComposable(
                         )
                     }
 
-                val progressController = remember {
-                    OnGoingActionProgressComposeController(
-                        context,
-                        notificationListener,
-                        keyguardStateController,
-                        headsUpManager,
-                        flashlightController,
-                        hotspotController,
-                        zenModeController,
-                        batteryController,
-                        nextAlarmController,
-                        broadcastDispatcher,
-                        caffeineController,
-                        notifSuppressController,
-                    )
-                }
-                DisposableEffect(Unit) { onDispose { progressController.destroy() } }
-
                 val chipsVisibilityModel = statusBarViewModel.ongoingActivityChips
-                val hasSystemChips =
-                    chipsVisibilityModel.areChipsAllowed &&
-                        chipsVisibilityModel.chips.active.isNotEmpty()
-                progressController.setSystemChipVisible(hasSystemChips)
-
-                OngoingActionProgress(controller = progressController)
-
                 if (chipsVisibilityModel.areChipsAllowed) {
                     OngoingActivityChips(
                         chips = chipsVisibilityModel.chips,
@@ -669,8 +598,6 @@ fun chipsMaxWidth(
     return (widthInPx / density).dp
 }
 
-private const val SLOT_BATTERY = "battery"
-
 /** Create a new [UnifiedBattery] and add it to the end of the system_icons container */
 private fun addBatteryComposable(
     phoneStatusBarView: PhoneStatusBarView,
@@ -690,18 +617,10 @@ private fun addBatteryComposable(
                     showPercent = viewModel.isBatteryPercentSettingEnabled,
                 )
             }
+            setId(R.id.battery_composable_view)
         }
     phoneStatusBarView.findViewById<ViewGroup>(R.id.system_icons).apply {
-        addView(batteryComposeView, -1)
-    }
-
-    batteryComposeView.repeatWhenAttached {
-        statusBarViewModel.iconBlockList
-            .map { blocked -> blocked.contains(SLOT_BATTERY) }
-            .distinctUntilChanged()
-            .collect { isBlocked ->
-                batteryComposeView.visibility = if (isBlocked) View.GONE else View.VISIBLE
-            }
+        addView(batteryComposeView, getChildCount() - 1)
     }
 }
 

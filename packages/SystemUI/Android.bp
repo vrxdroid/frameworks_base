@@ -35,6 +35,22 @@ license {
     ],
 }
 
+license {
+    name: "frameworks_base_packages_SystemUI_clock_fonts_license",
+    visibility: ["//visibility:private"],
+    license_kinds: [
+        "SPDX-license-identifier-Apache-2.0",
+        "SPDX-license-identifier-OFL-1.1",
+    ],
+    license_text: [
+        "src/com/android/systemui/clocks/licenses/rr_clock_bodoni-OFL.txt",
+        "src/com/android/systemui/clocks/licenses/rr_clock_playfair-OFL.txt",
+        "src/com/android/systemui/clocks/licenses/rr_clock_serif-OFL.txt",
+        "src/com/android/systemui/clocks/licenses/rr_clock_slab-Apache-2.0.txt",
+        "src/com/android/systemui/clocks/licenses/rr_clock_stencil-OFL.txt",
+    ],
+}
+
 java_library {
     name: "SystemUI-proto",
 
@@ -407,6 +423,10 @@ filegroup {
 //Create a library to expose SystemUI's resources to other modules.
 android_library {
     name: "SystemUI-res",
+    licenses: [
+        "frameworks_base_packages_SystemUI_license",
+        "frameworks_base_packages_SystemUI_clock_fonts_license",
+    ],
     use_resource_processor: true,
     enable_ksp: true,
     resource_dirs: [
@@ -488,6 +508,7 @@ android_library {
     static_libs: [
         "//frameworks/libs/systemui:compilelib",
         "com.android.systemui.bundle.phone_api",
+        "ax_platform_hooks",
         "SystemUI-res",
         "WifiTrackerLib",
         "WindowManager-Shell",
@@ -500,6 +521,7 @@ android_library {
         "SystemUI-shared-utils",
         "SystemUI-statsd",
         "SettingsLib",
+        "SlimRecents",
         "com_android_server_accessibility_flags_lib",
         "com_android_systemui_flags_lib",
         "//frameworks/libs/systemui:com_android_systemui_shared_flags_lib",
@@ -544,6 +566,8 @@ android_library {
         "//frameworks/libs/systemui:iconloader_base",
         "SystemUI-tags",
         "SystemUI-proto",
+        "smartspace-proto-java",
+        "smartspace-proto-lite-java",
         "monet",
         "libmonet",
         "dagger2",
@@ -618,7 +642,7 @@ android_library {
         "dagger.useBindingGraphFix=ENABLED",
     ],
     manifest: "AndroidManifest.xml",
-    additional_manifests: ["VoltageManifest.xml"],
+    additional_manifests: ["LineageManifest.xml"],
 }
 
 java_library {
@@ -1095,6 +1119,7 @@ android_app {
         "SystemUI-application",
     ],
     resource_dirs: [],
+    asset_dirs: ["assets"],
     enable_ksp: true,
 
     use_resource_processor: true,
@@ -1129,4 +1154,38 @@ filegroup {
         "proguard_common.flags",
         "proguard_kotlin.flags",
     ],
+}
+
+filegroup {
+    name: "RRChargingViews-srcs",
+    srcs: [
+        "src/com/android/systemui/rr/charging/*View.kt",
+        "src/com/android/systemui/bliss/charging/BlissChargingAnimationView.kt",
+        "src/com/android/systemui/charging/ChargingAnimationView.kt",
+    ],
+}
+
+filegroup {
+    name: "RRIslandViews-srcs",
+    srcs: ["src/com/android/systemui/rr/island/render/*.kt"],
+}
+
+filegroup {
+    name: "RRDepthViews-srcs",
+    srcs: ["src/com/android/systemui/rr/depth/render/*.kt"],
+}
+
+filegroup {
+    name: "RRQsMotion-srcs",
+    srcs: ["src/com/android/systemui/rr/qsmotion/*.kt"],
+}
+
+filegroup {
+    name: "RRBackArrow-srcs",
+    srcs: ["src/com/android/systemui/rr/backarrow/*.kt"],
+}
+
+filegroup {
+    name: "RRWorkbench-srcs",
+    srcs: ["src/com/android/systemui/rr/workbench/*.kt"],
 }

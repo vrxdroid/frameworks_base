@@ -42,8 +42,8 @@ import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 import com.android.systemui.settings.UserTracker;
-import com.android.systemui.util.settings.SettingObserver;
 import com.android.systemui.util.settings.GlobalSettings;
+import com.android.systemui.util.settings.SettingObserver;
 
 import javax.inject.Inject;
 
@@ -115,8 +115,7 @@ public class HeadsUpTile extends QSTileImpl<BooleanState> {
         state.value = headsUp;
         state.label = mContext.getString(R.string.quick_settings_heads_up_label);
         if (mIcon == null) {
-            mIcon = maybeLoadResourceIcon(
-                    R.drawable.ic_qs_heads_up);
+            mIcon = maybeLoadResourceIcon(R.drawable.ic_qs_heads_up);
         }
         state.icon = mIcon;
         if (headsUp) {

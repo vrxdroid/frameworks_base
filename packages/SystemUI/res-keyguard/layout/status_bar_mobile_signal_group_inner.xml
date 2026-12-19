@@ -26,8 +26,6 @@
         android:layout_width="wrap_content"
         android:layout_height="match_parent"
         android:gravity="center_vertical"
-        android:clipChildren="false"
-        android:clipToPadding="false"
         android:orientation="horizontal" >
 
         <FrameLayout
@@ -69,16 +67,14 @@
                 />
         </FrameLayout>
         <Space
-            android:id="@+id/mobile_hd_space"
+            android:id="@+id/mobile_roaming_space"
             android:layout_height="match_parent"
-            android:layout_width="2.5dp"
+            android:layout_width="@dimen/roaming_icon_start_padding"
             android:visibility="gone"
             />
         <FrameLayout
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:clipChildren="false"
-            android:clipToPadding="false"
             android:layout_gravity="center_vertical">
             <com.android.systemui.statusbar.AnimatedImageView
                 android:id="@+id/mobile_signal"
@@ -89,15 +85,13 @@
                 />
             <!-- TODO(b/314812750): this can be removed once the flag is rolled out -->
             <ImageView
-                android:id="@+id/mobile_hd"
-                android:layout_width="9dp"
-                android:layout_height="6dp"
-                android:layout_marginTop="-3.5dp"
-                android:layout_marginStart="0dp"
-                android:layout_gravity="start|top"
-                android:src="@drawable/ic_hd_calling"
+                android:id="@+id/mobile_roaming"
+                android:layout_width="wrap_content"
+                android:layout_height="@dimen/status_bar_mobile_roam_size"
                 android:adjustViewBounds="true"
-                android:gravity="start|top"
+                android:layout_gravity="top|start"
+                android:src="@drawable/stat_sys_roaming"
+                android:contentDescription="@string/data_connection_roaming"
                 android:visibility="gone" />
         </FrameLayout>
         <ImageView

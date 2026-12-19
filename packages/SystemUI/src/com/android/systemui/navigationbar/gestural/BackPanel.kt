@@ -13,6 +13,13 @@ import androidx.dynamicanimation.animation.SpringAnimation
 import androidx.dynamicanimation.animation.SpringForce
 import com.android.internal.util.LatencyTracker
 import com.android.systemui.navigationbar.gestural.BackPanelController.DelayedOnAnimationEndListener
+import com.android.systemui.rr.backarrow.BackArrowActions
+import com.android.systemui.rr.backarrow.BackArrowFrame
+import com.android.systemui.rr.backarrow.BackArrowPalette
+import com.android.systemui.rr.backarrow.BackArrowRenderer
+import com.android.systemui.rr.backarrow.BackArrowSettings
+import com.android.systemui.rr.backarrow.BackArrowStyle
+import com.android.systemui.rr.backarrow.BackArrowTint
 
 private const val TAG = "BackPanel"
 private const val DEBUG = false
@@ -35,7 +42,31 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     private var arrowBackgroundRect = RectF()
     private var arrowBackgroundPaint = Paint()
 
-    private var drawDoubleArrow = false
+    private val styleRenderer = BackArrowRenderer()
+    private val styleFrame = BackArrowFrame()
+    private val palette = BackArrowPalette()
+    private val arrowBounds = RectF()
+    private var style = BackArrowStyle.STOCK
+    private var tint = BackArrowTint.AUTO
+    private var size = BackArrowSettings.DEFAULT_SIZE
+    private var backdropDark = true
+    private var badge: Path? = null
+
+    val styled: Boolean
+        get() = !style.stock(tint, size)
+
+    val sampleBackdrop: Boolean
+        get() = styled && style.needsBackdrop(tint)
+
+    var committed = false
+
+    var pull = 0f
+        set(value) {
+            if (field != value) {
+                field = value
+                invalidate()
+            }
+        }
 
     // True if the panel is currently on the left of the screen
     var isLeftPanel = false
@@ -123,8 +154,19 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
             maximumValue = 1f,
         )
 
+    var triggerLongSwipe = false
+
+    private val arm =
+        AnimatedFloat(
+            name = "arm",
+            minimumVisibleChange = SpringAnimation.MIN_VISIBLE_CHANGE_ALPHA,
+            minimumValue = 0f,
+            maximumValue = 1f,
+        )
+
     private val allAnimatedFloat =
         setOf(
+            arm,
             arrowLength,
             arrowHeight,
             backgroundWidth,
@@ -173,6 +215,7 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
                     com.android.internal.R.color.materialColorSecondaryFixedDim
                 }
             )
+        updatePalette()
     }
 
     inner class AnimatedFloat(
@@ -280,6 +323,7 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
 
     init {
         visibility = GONE
+        arm.spring = SpringForce().setStiffness(500f).setDampingRatio(0.8f)
         arrowPaint.apply {
             style = Paint.Style.STROKE
             strokeCap = Paint.Cap.SQUARE
@@ -293,23 +337,13 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
 
     private fun calculateArrowPath(dx: Float, dy: Float): Path {
         arrowPath.reset()
-
-        if (drawDoubleArrow) {
-            val off = arrowPaint.strokeWidth * 5.0f * (if (isLeftPanel) 1 else -1)
-            val shift = -off / 2.0f
-            arrowPath.moveTo(dx + shift, -dy)
-            arrowPath.lineTo(shift, 0f)
-            arrowPath.lineTo(dx + shift, dy)
-            arrowPath.moveTo(dx + shift + off, -dy)
-            arrowPath.lineTo(shift + off, 0f)
-            arrowPath.lineTo(dx + shift + off, dy)
-        } else {
-            arrowPath.moveTo(dx, -dy)
-            arrowPath.lineTo(0f, 0f)
-            arrowPath.lineTo(dx, dy)
-            arrowPath.moveTo(dx, -dy)
+        arrowPath.moveTo(dx, -dy)
+        arrowPath.lineTo(0f, 0f)
+        arrowPath.lineTo(dx, dy)
+        arrowPath.moveTo(dx, -dy)
+        if (triggerLongSwipe) {
+            arrowPath.addPath(arrowPath, arrowPaint.strokeWidth * 2.0f * -1, 0.0f)
         }
-
         return arrowPath
     }
 
@@ -398,6 +432,9 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
     }
 
     fun resetStretch() {
+        arm.snapTo(0f)
+        committed = false
+        pull = 0f
         backgroundAlpha.snapTo(1f)
         verticalTranslation.snapTo(0f)
         scale.snapTo(1f)
@@ -467,14 +504,16 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
 
     override fun hasOverlappingRendering() = false
 
-    fun setDrawDoubleArrow(enable: Boolean) {
-        if (drawDoubleArrow != enable) {
-            drawDoubleArrow = enable
-            invalidate()
-        }
-    }
-
     override fun onDraw(canvas: Canvas) {
+        if (styled || (triggerLongSwipe && badge != null)) {
+            drawStyled(canvas)
+            if (trackingBackArrowLatency) {
+                latencyTracker.onActionEnd(LatencyTracker.ACTION_SHOW_BACK_ARROW)
+                trackingBackArrowLatency = false
+            }
+            return
+        }
+
         val edgeCorner = backgroundEdgeCornerRadius.pos
         val farCorner = backgroundFarCornerRadius.pos
         val halfHeight = backgroundHeight.pos / 2
@@ -531,9 +570,6 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
         val arrowPath = calculateArrowPath(dx = dx, dy = dy)
         val arrowPaint =
             arrowPaint.apply { alpha = (255 * min(arrowAlpha.pos, backgroundAlpha.pos)).toInt() }
-        if (isLeftPanel) {
-            canvas.scale(-1f, 1f, dx / 2f, dy / 2f);
-        }
         canvas.drawPath(arrowPath, arrowPaint)
         canvas.restore()
 
@@ -570,4 +606,66 @@ class BackPanel(context: Context, private val latencyTracker: LatencyTracker) : 
                 )
             addRoundRect(this@toPathWithRoundCorners, corners, Path.Direction.CW)
         }
+
+    fun setIsDark(isDark: Boolean) {
+        if (backdropDark == !isDark) return
+        backdropDark = !isDark
+        updatePalette()
+        invalidate()
+    }
+
+    fun getArrowBoundingBox(): RectF {
+        val unit = resources.displayMetrics.density * size / 100f
+        val half = 24f * unit
+        var x = (horizontalTranslation.pos + backgroundWidth.pos / 2) * size / 100f
+        if (!isLeftPanel) x = width - x
+        val y = height * 0.5f + verticalTranslation.pos
+        arrowBounds.set(x - half, y - half, x + half, y + half)
+        return arrowBounds
+    }
+
+    fun setStyle(style: String?, tint: String?, size: Int) {
+        this.style = BackArrowStyle.of(style)
+        this.tint = BackArrowTint.of(tint)
+        this.size = BackArrowSettings.size(size)
+        updatePalette()
+    }
+
+    fun setArmed(armed: Boolean) = arm.stretchTo(if (armed) 1f else 0f)
+
+    fun setLongSwipeAction(action: Int, showIcon: Boolean) {
+        badge = if (showIcon) BackArrowActions.icon(action) else null
+    }
+
+    private fun updatePalette() = palette.set(context, style, tint, backdropDark)
+
+    private fun drawStyled(canvas: Canvas) {
+        val dp = resources.displayMetrics.density
+        val unit = dp * size / 100f
+        val frame = styleFrame
+        frame.translation = horizontalTranslation.pos / dp
+        frame.scale = scale.pos
+        frame.arrowLength = arrowLength.pos / dp
+        frame.arrowHeight = arrowHeight.pos / dp
+        frame.arrowAlpha = arrowAlpha.pos
+        frame.width = backgroundWidth.pos / dp
+        frame.height = backgroundHeight.pos / dp
+        frame.edgeRadius = backgroundEdgeCornerRadius.pos / dp
+        frame.farRadius = backgroundFarCornerRadius.pos / dp
+        frame.alpha = backgroundAlpha.pos
+        frame.arm = arm.pos
+        frame.pull = pull / dp
+        frame.out = if (committed) 1f - backgroundAlpha.pos else 0f
+        frame.room = width / unit
+        frame.twin = triggerLongSwipe
+        frame.badge = badge
+        frame.mirrored = !isLeftPanel
+
+        canvas.save()
+        if (!isLeftPanel) canvas.scale(-1f, 1f, width / 2.0f, 0f)
+        canvas.translate(0f, height * 0.5f + verticalTranslation.pos)
+        canvas.scale(unit, unit)
+        styleRenderer.draw(canvas, style, frame, palette, arrowsPointLeft.xor(isLeftPanel))
+        canvas.restore()
+    }
 }

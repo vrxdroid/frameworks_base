@@ -36,16 +36,22 @@ public interface NavigationEdgeBackPlugin extends Plugin {
     /** Specifies if the UI should be rendered on the left side of the screen. */
     void setIsLeftPanel(boolean isLeftPanel);
 
+    /** Sets the insets for the gesture handling area. */
+    default void setInsets(int leftInset, int rightInset) {}
+
     /** Sets the display size. */
     void setDisplaySize(Point displaySize);
 
     /** Sets the callback that should be invoked when a Back gesture is detected. */
     void setBackCallback(BackCallback callback);
 
+    /** Specifies if the long swipe should be enabled or not. */
+    default void setLongSwipeEnabled(boolean enabled) {}
+
     /** Specifies if the arrow animation is shown for back gesture. */
     default void setBackArrowVisibility(boolean backArrowVisibility) {}
 
-    /** Specifies if the arrow animation is shown for back gesture. */
+    /** Specifies if the back gesture vibrates. */
     default void setEdgeHapticEnabled(boolean edgeHapticEnabled) {}
 
     /** Sets the base LayoutParams for the UI. */
@@ -57,12 +63,10 @@ public interface NavigationEdgeBackPlugin extends Plugin {
     /** Dumps info about the back gesture plugin. */
     void dump(String prefix, PrintWriter pw);
 
-    default void setLongSwipeEnabled(boolean enabled) {}
-
     /** Callback to let the system react to the detected back gestures. */
     interface BackCallback {
         /** Indicates that a Back gesture was recognized and the system should go back. */
-        void triggerBack();
+        void triggerBack(boolean isLongPress);
 
         /** Indicates that the gesture was cancelled and the system should not go back. */
         void cancelBack();
@@ -73,5 +77,12 @@ public interface NavigationEdgeBackPlugin extends Plugin {
          * @param triggerBack if back will be triggered in current state.
          */
         void setTriggerBack(boolean triggerBack);
+
+        /**
+         * Indicates if long swipe will be triggered if committed in current state.
+         *
+         * @param triggerLongSwipe if long swipe will be triggered in current state.
+         */
+        void setTriggerLongSwipe(boolean triggerLongSwipe);
     }
 }

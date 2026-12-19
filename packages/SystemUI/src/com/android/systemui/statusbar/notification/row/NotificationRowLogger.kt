@@ -144,7 +144,6 @@ constructor(
     }
 
     fun logCancelAppearDrawing(entry: String, wasDrawing: Boolean) {
-        if (!wasDrawing) return
         notificationRenderBuffer.log(
             TAG,
             LogLevel.WARNING,
@@ -228,7 +227,6 @@ constructor(
         from: MagneticNotificationRowManagerImpl.State,
         to: MagneticNotificationRowManagerImpl.State,
     ) {
-        if (from == to) return
         buffer.log(
             TAG,
             LogLevel.DEBUG,

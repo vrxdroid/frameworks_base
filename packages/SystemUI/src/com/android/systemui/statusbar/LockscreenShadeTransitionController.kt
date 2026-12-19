@@ -42,7 +42,6 @@ import com.android.systemui.statusbar.notification.row.ExpandableNotificationRow
 import com.android.systemui.statusbar.notification.row.ExpandableView
 import com.android.systemui.statusbar.notification.stack.AmbientState
 import com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayoutController
-import com.android.systemui.statusbar.NTForbiddenSwipeDownQSController
 import com.android.systemui.statusbar.phone.CentralSurfaces
 import com.android.systemui.statusbar.phone.KeyguardBypassController
 import com.android.systemui.statusbar.phone.LSShadeTransitionLogger
@@ -90,7 +89,6 @@ constructor(
     private val shadeLockscreenInteractorLazy: Lazy<ShadeLockscreenInteractor>,
     private val deviceEntryInteractor: DeviceEntryInteractor,
     naturalScrollingSettingObserver: NaturalScrollingSettingObserver,
-    private val forbiddenSwipeDownQSController: NTForbiddenSwipeDownQSController
 ) : Dumpable {
     private var pulseHeight: Float = 0f
 
@@ -182,7 +180,6 @@ constructor(
             naturalScrollingSettingObserver,
             shadeRepository,
             context,
-            forbiddenSwipeDownQSController,
         )
 
     private val splitShadeOverScroller: SplitShadeLockScreenOverScroller by lazy {
@@ -327,16 +324,6 @@ constructor(
 
         return (statusBarStateController.state == StatusBarState.KEYGUARD ||
             nsslController.isInLockedDownShade()) && (isQsFullyCollapsed || useSplitShade)
-            && !forbiddenSwipeDownQSController.getForbiddenSwipeDownQS()
-    }
-
-    internal fun onDraggedDownWhenForbiddenSwipeDownQS(startingChild: View?) {
-        if ((startingChild is NotificationShelf) || (startingChild is ExpandableNotificationRow)) {
-            statusBarStateController.setLeaveOpenOnKeyguardHide(true)
-            activityStarter.dismissKeyguardThenExecute(
-                { false }, null, /* afterKeyguardGone= */ false,
-            )
-        }
     }
 
     /** Called by the touch helper when when a gesture has completed all the way and released. */
@@ -801,7 +788,6 @@ class DragDownHelper(
     private val naturalScrollingSettingObserver: NaturalScrollingSettingObserver,
     private val shadeRepository: ShadeRepository,
     context: Context,
-    private val forbiddenSwipeDownQSController: NTForbiddenSwipeDownQSController
 ) : Gefingerpoken {
 
     private var dragDownAmountOnStart = 0.0f
@@ -876,14 +862,12 @@ class DragDownHelper(
                     captureStartingChild(initialTouchX, initialTouchY)
                     initialTouchY = y
                     initialTouchX = x
+                    dragDownCallback.onDragDownStarted(startingChild)
+                    dragDownAmountOnStart = dragDownCallback.dragDownAmount
                     val intercepted =
                         startingChild != null || dragDownCallback.isDragDownAnywhereEnabled
-                    if (!forbiddenSwipeDownQSController.getForbiddenSwipeDownQS()) {
-                        dragDownCallback.onDragDownStarted(startingChild)
-                        dragDownAmountOnStart = dragDownCallback.dragDownAmount
-                        if (intercepted) {
-                            shadeRepository.setLegacyLockscreenShadeTracking(true)
-                        }
+                    if (intercepted) {
+                        shadeRepository.setLegacyLockscreenShadeTracking(true)
                     }
                     initialShadeLockdown = dragDownCallback.isLockdownShade()
                     return intercepted
@@ -914,37 +898,28 @@ class DragDownHelper(
         val y = event.y
         when (event.actionMasked) {
             MotionEvent.ACTION_MOVE -> {
-                if (!forbiddenSwipeDownQSController.getForbiddenSwipeDownQS()) {
-                    lastHeight = y - initialTouchY
-                    captureStartingChild(initialTouchX, initialTouchY)
-                    dragDownCallback.dragDownAmount = lastHeight + dragDownAmountOnStart
-                    if (startingChild != null && !SceneContainerFlag.isEnabled) {
-                        handleExpansion(lastHeight, startingChild!!)
+                lastHeight = y - initialTouchY
+                captureStartingChild(initialTouchX, initialTouchY)
+                dragDownCallback.dragDownAmount = lastHeight + dragDownAmountOnStart
+                if (startingChild != null && !SceneContainerFlag.isEnabled) {
+                    handleExpansion(lastHeight, startingChild!!)
+                }
+                if (lastHeight > minDragDistance) {
+                    if (!draggedFarEnough) {
+                        draggedFarEnough = true
+                        dragDownCallback.onCrossedThreshold(true)
                     }
-                    if (lastHeight > minDragDistance) {
-                        if (!draggedFarEnough) {
-                            draggedFarEnough = true
-                            dragDownCallback.onCrossedThreshold(true)
-                        }
-                    } else {
-                        if (draggedFarEnough) {
-                            draggedFarEnough = false
-                            dragDownCallback.onCrossedThreshold(false)
-                        }
+                } else {
+                    if (draggedFarEnough) {
+                        draggedFarEnough = false
+                        dragDownCallback.onCrossedThreshold(false)
                     }
                 }
                 return true
             }
 
             MotionEvent.ACTION_UP ->
-                if (forbiddenSwipeDownQSController.getForbiddenSwipeDownQS()
-                    && !falsingManager.isUnlockingDisabled) {
-                    dragDownCallback.onDraggedDownWhenForbiddenSwipeDownQS(startingChild)
-                    if (startingChild != null) {
-                        startingChild = null
-                    }
-                    isDraggingDown = false
-                } else if (
+                if (
                     !falsingManager.isUnlockingDisabled &&
                         !isFalseTouch &&
                         dragDownCallback.canDragDown(startingChild)

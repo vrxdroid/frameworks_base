@@ -380,7 +380,7 @@
     <dimen name="keyguard_indication_bottom_padding">16sp</dimen>
 
     <!-- The padding at start and end of indication text shown on AOD -->
-    <dimen name="keyguard_indication_text_padding">12dp</dimen>
+    <dimen name="keyguard_indication_text_padding">16dp</dimen>
 
     <!-- The min height on the indication text shown on AOD -->
     <dimen name="keyguard_indication_text_min_height">48dp</dimen>
@@ -867,9 +867,9 @@
          split shade on keyguard-->
     <dimen name="keyguard_split_shade_top_margin">68dp</dimen>
     <!-- The margin between the status view and the notifications on Keyguard.-->
-    <dimen name="keyguard_status_view_bottom_margin">16dp</dimen>
+    <dimen name="keyguard_status_view_bottom_margin">20dp</dimen>
     <!-- Minimum margin between clock and status bar -->
-    <dimen name="keyguard_clock_top_margin">16dp</dimen>
+    <dimen name="keyguard_clock_top_margin">18dp</dimen>
     <!-- The amount to shift the clocks during a small/large transition -->
     <dimen name="keyguard_clock_switch_y_shift">14dp</dimen>
 
@@ -1079,7 +1079,7 @@
     <dimen name="default_gear_space">18dp</dimen>
 
     <!-- Global actions power menu -->
-    <dimen name="global_actions_translate">0dp</dimen>
+    <dimen name="global_actions_translate">9dp</dimen>
 
     <!-- Distance from the top of screen in pixels, to position the power menu near the button. -->
     <dimen name="global_actions_top_padding">330px</dimen>
@@ -1194,7 +1194,7 @@
     <dimen name="biometric_dialog_fingerprint_icon_height">100dp</dimen>
     <dimen name="biometric_dialog_button_negative_max_width">160dp</dimen>
     <dimen name="biometric_dialog_button_positive_max_width">136dp</dimen>
-    <dimen name="biometric_dialog_corner_size">20dp</dimen>
+    <dimen name="biometric_dialog_corner_size">28dp</dimen>
     <dimen name="biometric_dialog_indicator_max_width">280dp</dimen>
     <!-- Y translation when showing/dismissing the dialog-->
     <dimen name="biometric_dialog_animation_translation_offset">350dp</dimen>
@@ -1236,7 +1236,7 @@
     <!-- Dimensions for biometric prompt custom content view. -->
     <dimen name="biometric_prompt_logo_size">32dp</dimen>
     <dimen name="biometric_prompt_logo_description_top_padding">8dp</dimen>
-    <dimen name="biometric_prompt_content_corner_radius">20dp</dimen>
+    <dimen name="biometric_prompt_content_corner_radius">28dp</dimen>
     <dimen name="biometric_prompt_content_padding_horizontal">24dp</dimen>
     <dimen name="biometric_prompt_content_padding_vertical">16dp</dimen>
     <dimen name="biometric_prompt_content_space_width_between_items">16dp</dimen>
@@ -1283,13 +1283,13 @@
 
     <!--  Blur radius on status bar window and power menu  -->
     <dimen name="min_window_blur_radius">1px</dimen>
-    <dimen name="max_window_blur_radius">20dp</dimen>
+    <dimen name="max_window_blur_radius">23px</dimen>
 
     <!-- Blur radius of the Notification Shade content (notifications, footer, shelf) -->
     <dimen name="max_shade_content_blur_radius">@dimen/max_window_blur_radius</dimen>
 
     <!-- Blur radius behind Notification Shade -->
-    <dimen name="max_shade_window_blur_radius">20dp</dimen>
+    <dimen name="max_shade_window_blur_radius">34dp</dimen>
 
     <!-- Blur radius for bottomsheet dialogs !-->
     <dimen name="bottomsheet_blur_radius">30dp</dimen>
@@ -2306,11 +2306,5 @@
 
     <dimen name="usb_device_dialog_button_background_radius_full">360dp</dimen>
     <!-- Usb Device Dialog values end -->
-
-    <dimen name="pie_menu_radius">132dp</dimen>
-    <dimen name="pie_menu_icon_size">48dp</dimen>
-    <dimen name="pie_menu_dead_zone">36dp</dimen>
-    <dimen name="pie_menu_edge_inset">24dp</dimen>
-    <item name="pie_menu_arc_degrees" format="float" type="dimen">160</item>
 
 </resources>

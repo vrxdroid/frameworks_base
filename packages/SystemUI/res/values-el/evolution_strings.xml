@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="weather_condition_clouds">"Συννεφιά"</string>
+    <string name="weather_condition_rain">Βροχερός</string>
+    <string name="weather_condition_clear">Αίθριος</string>
+    <string name="weather_condition_storm">Καταιγιδώδης</string>
+    <string name="weather_condition_snow">Χιονώδης</string>
+    <string name="weather_condition_wind">Windy</string>
+    <string name="weather_condition_mist">Ομιχλώδης</string>
+    <string name="quick_settings_preferred_network_label">Προτιμώμενο δίκτυο</string>
+    <string name="quick_settings_preferred_network_unsupported">"Δεν υποστηρίζεται"</string>
+    <string name="app_volume_panel_title">Ένταση ήχου εφαρμογής</string>
+    <string name="app_volume_panel_subtitle_idle">Ρυθμίστε την ένταση για κάθε εφαρμογή που αναπαράγει ήχο</string>
+    <plurals name="app_volume_panel_subtitle_active">
+        <item quantity="one"><xliff:g id="count" example="3">%d</xliff:g> εφαρμογή αναπαράγει ήχο</item>
+        <item quantity="other"><xliff:g id="count" example="3">%d</xliff:g> εφαρμογές αναπαράγουν ήχο</item>
+    </plurals>
+    <string name="app_volume_panel_empty">Καμία εφαρμογή δεν αναπαράγει ήχο αυτή τη στιγμή</string>
+    <string name="app_volume_panel_percent"><xliff:g id="percent" example="50">%d</xliff:g> τοις εκατό</string>
+</resources>

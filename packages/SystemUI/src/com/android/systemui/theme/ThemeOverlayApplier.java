@@ -67,10 +67,11 @@ public class ThemeOverlayApplier implements Dumpable {
     @VisibleForTesting
     static final String SYSUI_PACKAGE = "com.android.systemui";
 
+    static final String OVERLAY_BLACK_THEME =
+            "org.lineageos.overlay.customization.blacktheme";
+
     static final String OVERLAY_CATEGORY_DYNAMIC_COLOR =
             "android.theme.customization.dynamic_color";
-    static final String OVERLAY_CATEGORY_BG_COLOR =
-            "android.theme.customization.bg_color";
     static final String OVERLAY_CATEGORY_ACCENT_COLOR =
             "android.theme.customization.accent_color";
     static final String OVERLAY_CATEGORY_SYSTEM_PALETTE =
@@ -84,14 +85,6 @@ public class ThemeOverlayApplier implements Dumpable {
 
     static final String OVERLAY_COLOR_BOTH = "android.theme.customization.color_both";
 
-    static final String OVERLAY_LUMINANCE_FACTOR = "android.theme.customization.luminance_factor";
-
-    static final String OVERLAY_CHROMA_FACTOR = "android.theme.customization.chroma_factor";
-
-    static final String OVERLAY_WHOLE_PALETTE = "android.theme.customization.whole_palette";
-
-    static final String OVERLAY_TINT_BACKGROUND = "android.theme.customization.tint_background";
-
     static final String COLOR_SOURCE_PRESET = "preset";
 
     static final String COLOR_SOURCE_HOME = "home_wallpaper";
@@ -99,9 +92,6 @@ public class ThemeOverlayApplier implements Dumpable {
     static final String COLOR_SOURCE_LOCK = "lock_wallpaper";
 
     static final String TIMESTAMP_FIELD = "_applied_timestamp";
-
-    static final String OVERLAY_BERRY_BLACK_THEME =
-            "com.android.system.theme.black";
 
     @VisibleForTesting
     static final String OVERLAY_CATEGORY_FONT = "android.theme.customization.font";
@@ -130,13 +120,15 @@ public class ThemeOverlayApplier implements Dumpable {
      */
     static final List<String> THEME_CATEGORIES = Lists.newArrayList(
             OVERLAY_CATEGORY_SYSTEM_PALETTE,
+            OVERLAY_CATEGORY_ICON_LAUNCHER,
             OVERLAY_CATEGORY_SHAPE,
             OVERLAY_CATEGORY_FONT,
             OVERLAY_CATEGORY_ACCENT_COLOR,
             OVERLAY_CATEGORY_DYNAMIC_COLOR,
             OVERLAY_CATEGORY_ICON_ANDROID,
             OVERLAY_CATEGORY_ICON_SYSUI,
-            OVERLAY_CATEGORY_ICON_SETTINGS);
+            OVERLAY_CATEGORY_ICON_SETTINGS,
+            OVERLAY_CATEGORY_ICON_THEME_PICKER);
 
     /* Categories that need to be applied to the current user as well as the system user. */
     @VisibleForTesting
@@ -180,6 +172,10 @@ public class ThemeOverlayApplier implements Dumpable {
                 Sets.newHashSet(OVERLAY_CATEGORY_ICON_SYSUI));
         mTargetPackageToCategories.put(SETTINGS_PACKAGE,
                 Sets.newHashSet(OVERLAY_CATEGORY_ICON_SETTINGS));
+        mTargetPackageToCategories.put(mLauncherPackage,
+                Sets.newHashSet(OVERLAY_CATEGORY_ICON_LAUNCHER));
+        mTargetPackageToCategories.put(mThemePickerPackage,
+                Sets.newHashSet(OVERLAY_CATEGORY_ICON_THEME_PICKER));
         mCategoryToTargetPackage.put(OVERLAY_CATEGORY_ACCENT_COLOR, ANDROID_PACKAGE);
         mCategoryToTargetPackage.put(OVERLAY_CATEGORY_DYNAMIC_COLOR, ANDROID_PACKAGE);
         mCategoryToTargetPackage.put(OVERLAY_CATEGORY_FONT, ANDROID_PACKAGE);
@@ -187,6 +183,8 @@ public class ThemeOverlayApplier implements Dumpable {
         mCategoryToTargetPackage.put(OVERLAY_CATEGORY_ICON_ANDROID, ANDROID_PACKAGE);
         mCategoryToTargetPackage.put(OVERLAY_CATEGORY_ICON_SYSUI, SYSUI_PACKAGE);
         mCategoryToTargetPackage.put(OVERLAY_CATEGORY_ICON_SETTINGS, SETTINGS_PACKAGE);
+        mCategoryToTargetPackage.put(OVERLAY_CATEGORY_ICON_LAUNCHER, mLauncherPackage);
+        mCategoryToTargetPackage.put(OVERLAY_CATEGORY_ICON_THEME_PICKER, mThemePickerPackage);
 
         dumpManager.registerDumpable(TAG, this);
     }
@@ -200,6 +198,7 @@ public class ThemeOverlayApplier implements Dumpable {
      * @param currentUser Current User ID
      * @param managedProfiles Profiles get overlays
      * @param onComplete Callback for when resources are ready. Runs in the main thread.
+     * @param useBlackTheme Whether the pure-black overlay should be enabled
      */
     public void applyCurrentUserOverlays(
             Map<String, OverlayIdentifier> categoryToPackage,
@@ -207,11 +206,10 @@ public class ThemeOverlayApplier implements Dumpable {
             int currentUser,
             Set<UserHandle> managedProfiles,
             Runnable onComplete,
-            boolean blackMode
+            boolean useBlackTheme
     ) {
 
         mBgExecutor.execute(() -> {
-
             // Disable all overlays that have not been specified in the user setting.
             final Set<String> overlayCategoriesToDisable = new HashSet<>(THEME_CATEGORIES);
             final Set<String> targetPackagesToQuery = overlayCategoriesToDisable.stream()
@@ -235,12 +233,8 @@ public class ThemeOverlayApplier implements Dumpable {
             HashSet<OverlayIdentifier> identifiersPending = new HashSet<>();
             if (pendingCreation != null) {
                 for (FabricatedOverlay overlay : pendingCreation) {
-                    try {
-                        identifiersPending.add(overlay.getIdentifier());
-                        transaction.registerFabricatedOverlay(overlay);
-                    } catch (NullPointerException e) {
-                        Log.e(TAG, "NPE for overlay.getIdentifier()", e);
-                    }
+                    identifiersPending.add(overlay.getIdentifier());
+                    transaction.registerFabricatedOverlay(overlay);
                 }
             }
 
@@ -258,6 +252,11 @@ public class ThemeOverlayApplier implements Dumpable {
                 }
             }
 
+            // Apply the night-only black overlay after the neutral palette.
+            setEnabled(transaction, new OverlayIdentifier(OVERLAY_BLACK_THEME),
+                    OVERLAY_CATEGORY_SYSTEM_PALETTE, currentUser, managedProfiles,
+                    useBlackTheme, false);
+
             try {
                 mOverlayManager.commit(transaction.build());
                 if (onComplete != null) {
@@ -267,44 +266,7 @@ public class ThemeOverlayApplier implements Dumpable {
             } catch (SecurityException | IllegalStateException e) {
                 Log.e(TAG, "setEnabled failed", e);
             }
-
-            checkDarkUserOverlays(currentUser, onComplete, blackMode);
         });
-    }
-
-    public void checkDarkUserOverlays(
-            int currentUser,
-            Runnable onComplete,
-            boolean blackMode
-    ) {
-        OverlayManagerTransaction.Builder transaction = getTransactionBuilder();
-        try {
-            transaction.setEnabled(getOverlayID(OVERLAY_BERRY_BLACK_THEME), blackMode, currentUser);
-            transaction.setEnabled(getOverlayID("android:neutral"), !blackMode, currentUser);
-            mOverlayManager.commit(transaction.build());
-            if (onComplete != null) {
-                Log.d(TAG, "Executing onComplete runnable");
-                mMainExecutor.execute(onComplete);
-            }
-        } catch (SecurityException | IllegalStateException e) {
-            Log.e(TAG, "setEnabled failed", e);
-        }
-    }
-
-    private OverlayIdentifier getOverlayID(String name) throws IllegalStateException {
-        if (name.contains(":")) {
-            final String[] value = name.split(":");
-            final String pkgName = value[0];
-            final String overlayName = value[1];
-            final List<OverlayInfo> infos =
-                    mOverlayManager.getOverlayInfosForTarget(pkgName, UserHandle.CURRENT);
-            for (OverlayInfo info : infos) {
-                if (overlayName.equals(info.getOverlayName()))
-                    return info.getOverlayIdentifier();
-            }
-            throw new IllegalStateException("No overlay found for " + name);
-        }
-        return mOverlayManager.getOverlayInfo(name, UserHandle.CURRENT).getOverlayIdentifier();
     }
 
     @VisibleForTesting

@@ -134,7 +134,8 @@ internal constructor(
 
     private val backgroundColor: AnimatingColorTransition by lazy {
         animatingColorTransitionFactory(backgroundDefault, ::backgroundFromScheme) { color ->
-            mediaViewHolder.albumView.backgroundTintList = ColorStateList.valueOf(color)
+            // Catalyxx glass colors the card from it
+            mediaViewHolder.glass.cardColor = color
         }
     }
 
@@ -203,6 +204,8 @@ internal constructor(
             multiRippleController.updateColor(it)
             turbulenceNoiseController.updateNoiseColor(it)
             loadingEffect?.updateColor(it)
+            // Catalyxx glass keeps their light from it
+            mediaViewHolder.glass.effectColor = it
         }
         mediaViewHolder.gutsViewHolder.setTextColor(getGutsTextColor())
         colorScheme?.let { mediaViewHolder.gutsViewHolder.setColors(it) }

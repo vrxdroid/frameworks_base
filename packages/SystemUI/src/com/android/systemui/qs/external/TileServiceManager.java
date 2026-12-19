@@ -49,7 +49,7 @@ public class TileServiceManager {
     private static final long MIN_BIND_TIME = 5000;
     private static final long UNBIND_DELAY = 30000;
 
-    public static final boolean DEBUG = false;
+    public static final boolean DEBUG = true;
 
     private static final String TAG = "TileServiceManager";
 
@@ -195,6 +195,18 @@ public class TileServiceManager {
             unbindService();
         } else if (mBindAllowed && mBindRequested && !mBound) {
             bindService();
+        }
+    }
+
+    /**
+     * A tap on a tile that lost its bind slot only queues the click. Slots used to be handed out
+     * again only when some other tile changed, so the tap waited, often until the panel closed.
+     * A pending click outranks every other tile, so hand the slots out again now and bind this
+     * one right away.
+     */
+    public void onClickQueued() {
+        if (!mBound && mStateManager.hasPendingClick()) {
+            mServices.recalculateBindAllowance();
         }
     }
 

@@ -1,6 +1,5 @@
 /*
- * Copyright (C) 2024-2025 crDroid Android Project
- * Copyright (C) 2026 VoltageOS
+ * Copyright (C) 2025 the RisingOS Revived Android Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -13,192 +12,163 @@
  * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
  * See the License for the specific language governing permissions and
  * limitations under the License.
- *
  */
-
 package com.android.systemui.keyguard.ui.view.layout.sections
 
 import android.content.Context
-import android.view.LayoutInflater
+import android.os.UserHandle
+import android.provider.Settings
 import android.view.View
-import android.view.ViewTreeObserver
-import android.widget.TextView
+import android.view.ViewGroup
 import androidx.constraintlayout.widget.Barrier
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
-import com.android.systemui.customization.clocks.R as clocksR
+import com.android.systemui.customization.clocks.R as custR
 import com.android.systemui.keyguard.shared.model.KeyguardSection
-import com.android.systemui.keyguard.ui.viewmodel.KeyguardClockViewModel
 import com.android.systemui.plugins.keyguard.ui.clocks.ClockViewIds
 import com.android.systemui.res.R
-import com.android.systemui.statusbar.lockscreen.LockscreenSmartspaceController
-import com.android.systemui.weather.WeatherInfoView
-import com.android.systemui.weather.WeatherViewController
+import com.android.systemui.shared.R as sharedR
+import com.android.systemui.weather.WeatherImageView
+import com.android.systemui.weather.WeatherTextView
 import javax.inject.Inject
 
-class KeyguardWeatherViewSection
-@Inject
-constructor(
+class KeyguardWeatherViewSection @Inject constructor(
     private val context: Context,
-    val layoutInflater: LayoutInflater,
-    val smartspaceController: LockscreenSmartspaceController,
-    val keyguardClockViewModel: KeyguardClockViewModel,
 ) : KeyguardSection() {
 
-    private var weatherView: WeatherInfoView? = null
-
-    private var weatherInlineView: TextView? = null
-    private var weatherInlineController: WeatherViewController? = null
-    private var preDrawListener: ViewTreeObserver.OnPreDrawListener? = null
-    private var preDrawObserver: ViewTreeObserver? = null
-
-    private fun isEnabled() =
-        smartspaceController.isOmniWeatherEnabled && !smartspaceController.isEnabled
-
-    private fun isModern() = isEnabled() && smartspaceController.isOmniWeatherModern
+    private var weatherImageView: WeatherImageView? = null
+    private var weatherTextView: WeatherTextView? = null
 
     override fun addViews(constraintLayout: ConstraintLayout) {
-        if (!isEnabled()) return
 
-        weatherInlineView = layoutInflater.inflate(
-            R.layout.keyguard_weather_area_inline, null, false,
-        ) as TextView
-        constraintLayout.addView(weatherInlineView)
+        val weatherContainer = constraintLayout.findViewById<ViewGroup?>(R.id.keyguard_weather)
+        
+        if (weatherContainer != null) {
+            weatherImageView = weatherContainer.findViewById(R.id.default_weather_image)
+            weatherTextView = weatherContainer.findViewById(R.id.default_weather_text)
 
-        weatherView = layoutInflater.inflate(
-            R.layout.keyguard_weather_area, null, false,
-        ) as WeatherInfoView
-        constraintLayout.addView(weatherView)
+            if (weatherContainer.parent !== constraintLayout) {
+                (weatherContainer.parent as? ViewGroup)?.removeView(weatherContainer)
+                constraintLayout.addView(weatherContainer)
+            }
+        } else {
+            createWeatherViews(constraintLayout)
+        }
+
+        initializeWeatherViews()
+    }
+
+    private fun createWeatherViews(constraintLayout: ConstraintLayout) {
+        weatherImageView = WeatherImageView(context, isCustomClock = false).apply {
+            id = R.id.default_weather_image
+            layoutParams = ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.WRAP_CONTENT,
+                ConstraintLayout.LayoutParams.WRAP_CONTENT
+            )
+            visibility = View.GONE
+        }
+
+        weatherTextView = WeatherTextView(context, isCustomClock = false).apply {
+            id = R.id.default_weather_text
+            layoutParams = ConstraintLayout.LayoutParams(
+                ConstraintLayout.LayoutParams.WRAP_CONTENT,
+                ConstraintLayout.LayoutParams.WRAP_CONTENT
+            )
+            setTextColor(context.getColor(android.R.color.white))
+            textSize = 16f
+            visibility = View.GONE
+        }
+
+        weatherImageView?.let { constraintLayout.addView(it) }
+        weatherTextView?.let { constraintLayout.addView(it) }
+    }
+
+    private fun initializeWeatherViews() {
+        // Weather views initialize automatically when attached to window
     }
 
     override fun bindData(constraintLayout: ConstraintLayout) {
-        if (!isEnabled()) return
-
-        if (isModern()) {
-            val inlineView = weatherInlineView ?: return
-            if (weatherInlineController == null) {
-                weatherInlineController = WeatherViewController(
-                    context = context,
-                    weatherIcon = null,
-                    weatherTemp = null,
-                    weatherInfoView = null,
-                    weatherInlineView = inlineView,
-                )
-                weatherInlineController?.init()
-            }
-            installPreDrawListener(constraintLayout)
-
-            weatherView?.cleanup()
-            weatherView?.visibility = View.GONE
-
-        } else {
-            removePreDrawListener()
-            weatherView?.init()
-
-            weatherInlineController?.removeObserver()
-            weatherInlineController = null
-            weatherInlineView?.visibility = View.GONE
-
-        }
-    }
-
-    private fun installPreDrawListener(constraintLayout: ConstraintLayout) {
-        removePreDrawListener()
-        val listener = ViewTreeObserver.OnPreDrawListener {
-            val inlineView = weatherInlineView
-            if (inlineView != null && inlineView.visibility == View.VISIBLE) {
-                constraintLayout.findViewById<View>(R.id.keyguard_slice_view)?.let {
-                    inlineView.translationX = it.translationX
-                    inlineView.translationY = it.translationY
-                    inlineView.alpha = it.alpha
-                }
-            }
-            true
-        }
-        val observer = constraintLayout.viewTreeObserver
-        preDrawListener = listener
-        preDrawObserver = observer
-        observer.addOnPreDrawListener(listener)
-    }
-
-    private fun removePreDrawListener() {
-        preDrawListener?.let { listener ->
-            preDrawObserver?.takeIf { it.isAlive }?.removeOnPreDrawListener(listener)
-            weatherInlineView?.viewTreeObserver?.takeIf { it.isAlive }
-                ?.removeOnPreDrawListener(listener)
-        }
-        preDrawListener = null
-        preDrawObserver = null
+        // Weather data binding handled by individual weather views
     }
 
     override fun applyConstraints(constraintSet: ConstraintSet) {
-        if (!isEnabled()) return
-
-        val modern = isModern()
-        val marginStart =
-            context.resources.getDimensionPixelSize(clocksR.dimen.clock_padding_start) +
-                context.resources.getDimensionPixelSize(clocksR.dimen.status_view_margin_horizontal)
-        
-        val weatherGap = (8 * context.resources.displayMetrics.density).toInt()
-        val smallClockGap = (16 * context.resources.displayMetrics.density).toInt()
-        val isLargeClock = keyguardClockViewModel.isLargeClockVisible.value
 
         constraintSet.apply {
-            setVisibility(R.id.keyguard_weather_area, if (!modern) View.VISIBLE else View.GONE)
-            setVisibility(R.id.weather_inline_text, if (modern) View.VISIBLE else View.GONE)
+            val startMargin = context.resources.getDimensionPixelSize(custR.dimen.clock_padding_start) +
+                context.resources.getDimensionPixelSize(custR.dimen.status_view_margin_horizontal)
 
-            constrainHeight(R.id.weather_inline_text, ConstraintSet.WRAP_CONTENT)
+            val isCustomClockEnabled = Settings.Secure.getIntForUser(
+                context.contentResolver,
+                Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_STYLE,
+                0,
+                UserHandle.USER_CURRENT
+            ) != 0
 
-            if (!isLargeClock) {
-                constrainWidth(R.id.weather_inline_text, ConstraintSet.MATCH_CONSTRAINT)
-                clear(R.id.weather_inline_text, ConstraintSet.START)
-                clear(R.id.weather_inline_text, ConstraintSet.END)
-                clear(R.id.weather_inline_text, ConstraintSet.TOP)
-                clear(R.id.weather_inline_text, ConstraintSet.BOTTOM)
-                connect(R.id.weather_inline_text, ConstraintSet.START, R.id.clock_end_barrier, ConstraintSet.END, smallClockGap)
-                connect(R.id.weather_inline_text, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END, 0)
-                setHorizontalBias(R.id.weather_inline_text, 0.0f)
-                connect(R.id.weather_inline_text, ConstraintSet.TOP, R.id.keyguard_slice_view, ConstraintSet.BOTTOM)
-                connect(R.id.weather_inline_text, ConstraintSet.BOTTOM, ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL, ConstraintSet.BOTTOM)
+            // Weather positioning - below CLOCK (2nd in hierarchy)
+            if (constraintSet.getConstraint(R.id.keyguard_weather) != null) {
+                connect(R.id.keyguard_weather, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, startMargin)
+                connect(R.id.keyguard_weather, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
+
+                // Chain to whichever clock is actually active
+                if (isCustomClockEnabled && constraintSet.getConstraint(R.id.clock_ls) != null) {
+                    connect(R.id.keyguard_weather, ConstraintSet.TOP, R.id.clock_ls, ConstraintSet.BOTTOM, 8)
+                } else if (constraintSet.getConstraint(sharedR.id.bc_smartspace_view) != null) {
+                    connect(R.id.keyguard_weather, ConstraintSet.TOP, sharedR.id.bc_smartspace_view, ConstraintSet.BOTTOM, 8)
+                } else {
+                    connect(R.id.keyguard_weather, ConstraintSet.TOP, ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL, ConstraintSet.BOTTOM, 8)
+                }
+
+                constrainHeight(R.id.keyguard_weather, ConstraintSet.WRAP_CONTENT)
+                constrainWidth(R.id.keyguard_weather, ConstraintSet.MATCH_CONSTRAINT)
             } else {
-                constrainWidth(R.id.weather_inline_text, ConstraintSet.WRAP_CONTENT)
-                clear(R.id.weather_inline_text, ConstraintSet.START)
-                clear(R.id.weather_inline_text, ConstraintSet.END)
-                clear(R.id.weather_inline_text, ConstraintSet.TOP)
-                clear(R.id.weather_inline_text, ConstraintSet.BOTTOM)
-                connect(R.id.weather_inline_text, ConstraintSet.START, R.id.keyguard_slice_view, ConstraintSet.END, weatherGap)
-                connect(R.id.weather_inline_text, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
-                setHorizontalBias(R.id.weather_inline_text, 0.5f)
-                connect(R.id.weather_inline_text, ConstraintSet.TOP, R.id.keyguard_slice_view, ConstraintSet.TOP)
-                connect(R.id.weather_inline_text, ConstraintSet.BOTTOM, R.id.keyguard_slice_view, ConstraintSet.BOTTOM)
-            }
-
-            constrainWidth(R.id.keyguard_weather_area, ConstraintSet.MATCH_CONSTRAINT)
-            constrainHeight(R.id.keyguard_weather_area, ConstraintSet.WRAP_CONTENT)
-            clear(R.id.keyguard_weather_area, ConstraintSet.START)
-            clear(R.id.keyguard_weather_area, ConstraintSet.END)
-            clear(R.id.keyguard_weather_area, ConstraintSet.TOP)
-            clear(R.id.keyguard_weather_area, ConstraintSet.BOTTOM)
-            connect(R.id.keyguard_weather_area, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, marginStart)
-            connect(R.id.keyguard_weather_area, ConstraintSet.END, ConstraintSet.PARENT_ID, ConstraintSet.END)
-            setHorizontalBias(R.id.keyguard_weather_area, 0.0f)
-            connect(R.id.keyguard_weather_area, ConstraintSet.TOP, R.id.keyguard_slice_view, ConstraintSet.BOTTOM)
+                applyWeatherImageConstraints(constraintSet, startMargin, isCustomClockEnabled)
+                applyWeatherTextConstraints(constraintSet)
             }
         }
+    }
+
+    private fun applyWeatherImageConstraints(
+        constraintSet: ConstraintSet,
+        startMargin: Int,
+        isCustomClockEnabled: Boolean,
+    ) {
+        if (constraintSet.getConstraint(R.id.default_weather_image) != null) {
+            constraintSet.apply {
+                connect(R.id.default_weather_image, ConstraintSet.START, ConstraintSet.PARENT_ID, ConstraintSet.START, startMargin)
+
+                if (isCustomClockEnabled && constraintSet.getConstraint(R.id.clock_ls) != null) {
+                    connect(R.id.default_weather_image, ConstraintSet.TOP, R.id.clock_ls, ConstraintSet.BOTTOM, 8)
+                } else {
+                    connect(R.id.default_weather_image, ConstraintSet.TOP, ClockViewIds.LOCKSCREEN_CLOCK_VIEW_SMALL, ConstraintSet.BOTTOM, 8)
+                }
+
+                constrainHeight(R.id.default_weather_image, ConstraintSet.WRAP_CONTENT)
+                constrainWidth(R.id.default_weather_image, ConstraintSet.WRAP_CONTENT)
+            }
+        }
+    }
+
+    private fun applyWeatherTextConstraints(constraintSet: ConstraintSet) {
+        if (constraintSet.getConstraint(R.id.default_weather_text) != null) {
+            constraintSet.apply {
+                connect(R.id.default_weather_text, ConstraintSet.START, R.id.default_weather_image, ConstraintSet.END, 12)
+                connect(R.id.default_weather_text, ConstraintSet.TOP, R.id.default_weather_image, ConstraintSet.TOP)
+                connect(R.id.default_weather_text, ConstraintSet.BOTTOM, R.id.default_weather_image, ConstraintSet.BOTTOM)
+                constrainHeight(R.id.default_weather_text, ConstraintSet.WRAP_CONTENT)
+                constrainWidth(R.id.default_weather_text, ConstraintSet.WRAP_CONTENT)
+            }
+        }
+    }
 
     override fun removeViews(constraintLayout: ConstraintLayout) {
-
-        removePreDrawListener()
-
-        weatherInlineController?.removeObserver()
-        weatherInlineController = null
-        weatherInlineView?.let { constraintLayout.removeView(it) }
-        weatherInlineView = null
-
-        constraintLayout.findViewById<WeatherInfoView?>(R.id.keyguard_weather_area)?.let {
-            it.cleanup()
-            constraintLayout.removeView(it)
+        constraintLayout.findViewById<ViewGroup?>(R.id.keyguard_weather)?.let { weatherContainer ->
+            constraintLayout.removeView(weatherContainer)
         }
-        weatherView = null
+        
+        weatherImageView?.let { constraintLayout.removeView(it) }
+        weatherTextView?.let { constraintLayout.removeView(it) }
+        
+        weatherImageView = null
+        weatherTextView = null
     }
 }

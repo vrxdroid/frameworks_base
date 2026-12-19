@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: The Resurrected Remix Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources>
+    <!-- Now Bar capsule above the device entry icon -->
+    <item type="id" name="now_bar" />
+    <!-- RR Island's TalkBack actions that tuck the pill away, swap the bubble in and fold the
+         island into the camera -->
+    <item type="id" name="rr_island_hide" />
+    <item type="id" name="rr_island_swap" />
+    <item type="id" name="rr_island_minimize" />
+    <!-- RR Island in the status bar -->
+    <item type="id" name="rr_island" />
+    <!-- Workbench strip: TalkBack actions on a small window -->
+    <item type="id" name="rr_workbench_swap" />
+    <item type="id" name="rr_workbench_remove" />
+    <item type="id" name="rr_workbench_pin" />
+    <item type="id" name="rr_depth_subject" />
+    <item type="id" name="rr_depth_clock" />
+    <item type="id" name="rr_depth_date" />
+</resources>

@@ -22,17 +22,22 @@ import static com.android.systemui.statusbar.notification.stack.NotificationStac
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_CYCLING_OUT;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR;
 import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_HEADS_UP_DISAPPEAR_CLICK;
+import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_GROUP_EXPANSION_CHANGED;
+import static com.android.systemui.statusbar.notification.stack.NotificationStackScrollLayout.AnimationEvent.ANIMATION_TYPE_VIEW_RESIZE;
 
 import android.animation.Animator;
 import android.animation.AnimatorListenerAdapter;
 import android.animation.ValueAnimator;
 import android.content.Context;
+import android.graphics.RectF;
 import android.util.Property;
 import android.view.View;
 
 import com.android.app.animation.Interpolators;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.dynamicanimation.animation.DynamicAnimation;
+import com.android.systemui.glass.ui.OwnGlassHeadsUpMorph;
+import com.android.systemui.glass.ui.OwnGlassNotificationMorph;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.NotificationShelf;
 import com.android.systemui.statusbar.notification.PhysicsPropertyAnimator;
@@ -176,6 +181,12 @@ public class StackStateAnimator {
         mAnimationFilter.applyCombination(mNewEvents);
         mCurrentAdditionalDelay = additionalDelay;
         mCurrentLength = NotificationStackScrollLayout.AnimationEvent.combineLength(mNewEvents);
+        // Catalyxx glass's morph: notifications that open or close, and the cards around them,
+        // move on its spring
+        if (opensOrCloses(mNewEvents)) {
+            OwnGlassNotificationMorph.applySpring(mAnimationProperties, mHostLayout.getContext(),
+                    growth() > 0f);
+        }
         // Used to stagger concurrent animations' delays and durations for visual effect
         int animationStaggerCount = 0;
         for (int i = 0; i < childCount; i++) {
@@ -202,6 +213,35 @@ public class StackStateAnimator {
         mNewEvents.clear();
         mNewAddChildren.clear();
         mAnimationProperties.resetCustomInterpolators();
+        mAnimationProperties.resetSpring();
+    }
+
+    /** Whether all of {@code events}, none missing, open or close notifications. */
+    private static boolean opensOrCloses(
+            ArrayList<NotificationStackScrollLayout.AnimationEvent> events) {
+        if (events.isEmpty()) {
+            return false;
+        }
+        for (NotificationStackScrollLayout.AnimationEvent event : events) {
+            if (event.animationType != ANIMATION_TYPE_VIEW_RESIZE
+                    && event.animationType != ANIMATION_TYPE_GROUP_EXPANSION_CHANGED) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /** How much taller the notifications get, all together, as they move to their new states. */
+    private float growth() {
+        float growth = 0f;
+        for (int i = 0; i < mHostLayout.getChildCount(); i++) {
+            ExpandableView child = (ExpandableView) mHostLayout.getChildAt(i);
+            ExpandableViewState viewState = child.getViewState();
+            if (viewState != null && child.getVisibility() != View.GONE) {
+                growth += viewState.height - child.getActualHeight();
+            }
+        }
+        return growth;
     }
 
     private void initAnimationProperties(ExpandableView child,
@@ -553,9 +593,15 @@ public class StackStateAnimator {
                 mHeadsUpAppearChildren.add(changingView);
 
                 mTmpState.copyFrom(changingView.getViewState());
-                mTmpState.setYTranslation(getHeadsUpYTranslationStart(
-                                event.headsUpFromBottom, event.headsUpHasStatusBarChip),
-                        "StackStateAnimator.processAnimationEvents.headsUpAppear");
+                // Catalyxx glass's morph: a heads-up that drips out of the camera hole grows where
+                // it shows, instead of sliding down from above
+                final RectF drop = event.headsUpFromBottom || event.headsUpHasStatusBarChip
+                        ? null : OwnGlassHeadsUpMorph.dropFor(changingView, mHostLayout);
+                if (drop == null) {
+                    mTmpState.setYTranslation(getHeadsUpYTranslationStart(
+                                    event.headsUpFromBottom, event.headsUpHasStatusBarChip),
+                            "StackStateAnimator.processAnimationEvents.headsUpAppear");
+                }
                 // set the height and the initial position
                 mTmpState.applyToView(changingView);
                 mAnimationProperties.setCustomInterpolator(View.TRANSLATION_Y,
@@ -569,8 +615,20 @@ public class StackStateAnimator {
                     mLogger.logHUNViewAppearing(key);
                     onAnimationEnd = () -> mLogger.appearAnimationEnded(finalKey);
                 }
-                changingView.performAddAnimation(0, ANIMATION_DURATION_HEADS_UP_APPEAR,
-                        /* isHeadsUpAppear= */ true, /* isHeadsUpCycling= */ false, onAnimationEnd);
+                if (drop == null) {
+                    changingView.performAddAnimation(0, ANIMATION_DURATION_HEADS_UP_APPEAR,
+                            /* isHeadsUpAppear= */ true, /* isHeadsUpCycling= */ false,
+                            onAnimationEnd);
+                } else {
+                    // Android's own appear runs at once, for all that hangs on it, and the drop
+                    // is what shows
+                    OwnGlassHeadsUpMorph.beginStockAnimations();
+                    changingView.performAddAnimation(0, /* duration= */ 0,
+                            /* isHeadsUpAppear= */ true, /* isHeadsUpCycling= */ false,
+                            onAnimationEnd);
+                    OwnGlassHeadsUpMorph.endStockAnimations();
+                    OwnGlassHeadsUpMorph.appear(changingView, drop);
+                }
             } else if (event.animationType == ANIMATION_TYPE_HEADS_UP_CYCLING_OUT) {
                 mHeadsUpDisappearChildren.add(changingView);
                 Runnable endRunnable = null;
@@ -658,6 +716,11 @@ public class StackStateAnimator {
                 mHeadsUpDisappearChildren.add(changingView);
                 Runnable endRunnable = null;
                 mTmpState.copyFrom(changingView.getViewState());
+                // Catalyxx glass's morph: a heads-up that goes back into the camera hole stays
+                // where it is while it does, instead of sliding up. Not one that was tapped
+                final RectF drop = event.animationType == ANIMATION_TYPE_HEADS_UP_DISAPPEAR
+                        && !event.headsUpFromBottom && !event.headsUpHasStatusBarChip
+                        ? OwnGlassHeadsUpMorph.dropFor(changingView, mHostLayout) : null;
                 if (changingView.getParent() == null) {
                     // This notification was actually removed, so we need to add it
                     // transiently
@@ -666,10 +729,12 @@ public class StackStateAnimator {
                     // StackScrollAlgorithm cannot find this view because it has been removed
                     // from the NSSL. To correctly translate the view to the top or bottom of
                     // the screen (where it animated from), we need to update its translation.
-                    mTmpState.setYTranslation(
-                            getHeadsUpYTranslationStart(
-                                    event.headsUpFromBottom, event.headsUpHasStatusBarChip),
-                                    "StackStateAnimator.processAnimationEvents.disappear");
+                    if (drop == null) {
+                        mTmpState.setYTranslation(
+                                getHeadsUpYTranslationStart(
+                                        event.headsUpFromBottom, event.headsUpHasStatusBarChip),
+                                        "StackStateAnimator.processAnimationEvents.disappear");
+                    }
                     endRunnable = changingView::removeFromTransientContainer;
                 }
 
@@ -721,17 +786,28 @@ public class StackStateAnimator {
                             // Note: a cancellation would not be finalized by onAnimationFinished().
                             changingView.getViewState().finishAnimations(changingView);
                         }
+                        if (drop != null) {
+                            // Gone into the hole: back as it was, for wherever it shows next
+                            OwnGlassHeadsUpMorph.cancel(changingView);
+                        }
                         if (tmpEndRunnable != null) {
                             tmpEndRunnable.run();
                         }
                     };
 
+                    if (drop != null) {
+                        OwnGlassHeadsUpMorph.beginStockAnimations();
+                    }
                     long removeAnimationDelay = changingView.performRemoveAnimation(
                             ANIMATION_DURATION_HEADS_UP_DISAPPEAR,
                             0, 0.0f, true /* isHeadsUpAppear */,
                             false /* isHeadsUpCycling */,
                             startAnimation, postAnimation,
                             getGlobalAnimationFinishedListener(), ExpandableView.ClipSide.BOTTOM);
+                    if (drop != null) {
+                        OwnGlassHeadsUpMorph.endStockAnimations();
+                        OwnGlassHeadsUpMorph.disappear(changingView, drop);
+                    }
                     mAnimationProperties.delay += removeAnimationDelay;
                     mAnimationProperties.duration = ANIMATION_DURATION_HEADS_UP_DISAPPEAR;
                     mAnimationProperties.setCustomInterpolator(View.TRANSLATION_Y,

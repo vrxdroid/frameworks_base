@@ -77,7 +77,7 @@
                      and DISABLE_NOTIFICATION_ICONS, respectively -->
                 <!-- IMPORTANT: The height of this view *must* be match_parent so that clickable
                      items in this container are large enough for accessibility. See b/446113663 -->
-                <LinearLayout
+                <com.android.systemui.rr.statusbar.DualRowLayout
                     android:id="@+id/status_bar_start_side_except_heads_up"
                     android:layout_height="match_parent"
                     android:layout_width="match_parent"
@@ -103,6 +103,33 @@
                         systemui:isStatusBar="true"
                     />
 
+                    <com.android.systemui.statusbar.policy.StatusBarWeatherView
+                        android:id="@+id/status_bar_weather_start"
+                        android:tag="start"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingEnd="4dp"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:id="@+id/status_bar_weather_icon"
+                            android:layout_width="@dimen/status_bar_icon_size_sp"
+                            android:layout_height="@dimen/status_bar_icon_size_sp"
+                            android:scaleType="fitCenter" />
+
+                        <TextView
+                            android:id="@+id/status_bar_weather_temp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:paddingStart="2dp"
+                            android:singleLine="true"
+                            android:textAppearance="@style/TextAppearance.StatusBar.Default" />
+                    </com.android.systemui.statusbar.policy.StatusBarWeatherView>
+
+                    <include layout="@layout/now_bar_chip" />
+
                     <!-- To avoid chips causing notifs to re-layout, wrap them in a FrameLayout
                     so they can overlap -->
                     <FrameLayout
@@ -117,7 +144,24 @@
                             android:clipChildren="false"/>
                     </FrameLayout>
 
-                </LinearLayout>
+                    <com.android.systemui.statusbar.LineageStatusBarItemHolder
+                        android:id="@+id/network_traffic_holder_start"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layoutDirection="ltr"
+                        android:gravity="center"
+                        android:paddingStart="4dp">
+
+                        <org.lineageos.internal.statusbar.NetworkTraffic
+                            android:id="@+id/network_traffic_start"
+                            android:layout_width="wrap_content"
+                            android:layout_height="match_parent"
+                            android:maxLines="2"
+                            android:gravity="center" />
+
+                    </com.android.systemui.statusbar.LineageStatusBarItemHolder>
+
+                </com.android.systemui.rr.statusbar.DualRowLayout>
             </FrameLayout>
         </FrameLayout>
 
@@ -151,6 +195,48 @@
                 android:gravity="center_vertical|end"
                 android:clipChildren="false">
 
+                <com.android.systemui.statusbar.policy.StatusBarWeatherView
+                    android:id="@+id/status_bar_weather_end"
+                    android:tag="end"
+                    android:layout_width="wrap_content"
+                    android:layout_height="match_parent"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingEnd="4dp"
+                    android:visibility="gone">
+
+                    <ImageView
+                        android:id="@+id/status_bar_weather_icon"
+                        android:layout_width="@dimen/status_bar_icon_size_sp"
+                        android:layout_height="@dimen/status_bar_icon_size_sp"
+                        android:scaleType="fitCenter" />
+
+                    <TextView
+                        android:id="@+id/status_bar_weather_temp"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:paddingStart="2dp"
+                        android:singleLine="true"
+                        android:textAppearance="@style/TextAppearance.StatusBar.Default" />
+                </com.android.systemui.statusbar.policy.StatusBarWeatherView>
+
+                <com.android.systemui.statusbar.LineageStatusBarItemHolder
+                    android:id="@+id/network_traffic_holder_end"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layoutDirection="ltr"
+                    android:gravity="center"
+                    android:paddingLeft="2dp">
+
+                    <org.lineageos.internal.statusbar.NetworkTraffic
+                        android:id="@+id/network_traffic_end"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
+                        android:maxLines="2"
+                        android:gravity="center" />
+
+                </com.android.systemui.statusbar.LineageStatusBarItemHolder>
+
                 <include
                     android:id="@+id/user_switcher_container"
                     android:layout_width="wrap_content"
@@ -174,16 +260,50 @@
         android:layout_height="match_parent"
         android:paddingTop="@dimen/status_bar_padding_top"
         >
+
         <com.android.systemui.statusbar.policy.Clock
             android:id="@+id/clock_center"
             android:textAppearance="@style/TextAppearance.StatusBar.Default"
             android:layout_width="wrap_content"
-            android:layout_height="@dimen/status_bar_icon_container_height"
+            android:layout_height="wrap_content"
+            android:minHeight="@dimen/status_bar_icon_container_height"
             android:singleLine="true"
             android:gravity="center"
             android:visibility="gone"
             systemui:isStatusBar="true"
         />
+
+        <com.android.systemui.statusbar.LineageStatusBarItemHolder
+            android:id="@+id/network_traffic_holder_center"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layoutDirection="ltr"
+            android:gravity="center">
+
+            <org.lineageos.internal.statusbar.NetworkTraffic
+                android:id="@+id/network_traffic_center"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:maxLines="2"
+                android:gravity="center" />
+
+        </com.android.systemui.statusbar.LineageStatusBarItemHolder>
+
     </com.android.keyguard.AlphaOptimizedLinearLayout>
+
+    <com.android.systemui.rr.statusbar.BatteryLineView
+        android:id="@+id/battery_line"
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:layout_gravity="bottom"
+        android:paddingHorizontal="4dp"
+        android:visibility="gone" />
+
+    <!-- RR Island: drawn over the whole bar, cutout insets included (PhoneStatusBarView sets its
+         margins); it takes touches only on the pill and bubble -->
+    <com.android.systemui.rr.island.IslandView
+        android:id="@id/rr_island"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
 
 </com.android.systemui.statusbar.phone.PhoneStatusBarView>

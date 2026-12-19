@@ -94,6 +94,7 @@ class UdfpsHelper(
     private val alphaAnimator = ValueAnimator().apply {
         duration = 800L
         addUpdateListener { animator ->
+            view.alpha = animator.animatedValue as Float
             dimLayoutParams.alpha = animator.animatedValue as Float
             try {
                 windowManager.updateViewLayout(view, dimLayoutParams)
@@ -103,11 +104,13 @@ class UdfpsHelper(
         }
     }
 
+    private var dimLayerAdded = false
+
     private val displayListener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) {}
 
         override fun onDisplayChanged(displayId: Int) {
-            if (displayId == Display.DEFAULT_DISPLAY && view.isAttachedToWindow) {
+            if (dimLayerAdded && displayId == Display.DEFAULT_DISPLAY) {
                 brightnessToAlpha()
                 windowManager.updateViewLayout(view, dimLayoutParams)
             }
@@ -156,15 +159,16 @@ class UdfpsHelper(
 
         Log.i(TAG, "Adjusted Brightness: $adjustedBrightness, Alpha: $targetAlpha")
 
-        alphaAnimator.cancel()
-        alphaAnimator.setFloatValues(dimLayoutParams.alpha, targetAlpha)
-        // Keep the black view opaque: view and window alpha multiply during composition.
+        alphaAnimator.setFloatValues(view.alpha, targetAlpha)
+        // Set the dim for both the view and the layout
+        view.alpha = targetAlpha
         dimLayoutParams.alpha = targetAlpha
     }
 
     fun addDimLayer() {
         brightnessToAlpha()
         windowManager.addView(view, dimLayoutParams)
+        dimLayerAdded = true
         displayManager.registerDisplayListener(
             displayListener,
             null,
@@ -173,9 +177,10 @@ class UdfpsHelper(
     }
 
     fun removeDimLayer() {
+        dimLayerAdded = false
         alphaAnimator.cancel()
-        displayManager.unregisterDisplayListener(displayListener)
         windowManager.removeView(view)
+        displayManager.unregisterDisplayListener(displayListener)
     }
 
     init {
@@ -208,6 +213,7 @@ class UdfpsHelper(
                 view.isVisible = it
                 if (view.isVisible) {
                     brightnessToAlpha()
+                    alphaAnimator.cancel()
                     alphaAnimator.start()
                 }
             }

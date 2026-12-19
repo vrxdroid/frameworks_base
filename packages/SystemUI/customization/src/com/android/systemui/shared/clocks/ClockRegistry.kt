@@ -52,12 +52,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private const val DEBUG = false
 private const val KEY_TIMESTAMP = "appliedTimestamp"
 private val KNOWN_PLUGINS: Map<String, List<ClockMetadata>> =
     mapOf(
         "com.android.systemui.clocks.bignum" to listOf(ClockMetadata("ANALOG_CLOCK_BIGNUM")),
-        "com.android.systemui.clocks.bignum2" to listOf(ClockMetadata("ANALOG_CLOCK_BIGNUM2")),
         "com.android.systemui.clocks.calligraphy" to
             listOf(ClockMetadata("DIGITAL_CLOCK_CALLIGRAPHY")),
         "com.android.systemui.clocks.flex" to listOf(ClockMetadata("DIGITAL_CLOCK_FLEX")),
@@ -197,7 +195,6 @@ open class ClockRegistry(
                 plugin.initialize(clockBuffers)
 
                 var isClockListChanged = false
-                plugin ?: return
                 for (clock in plugin.getClocks()) {
                     val id = clock.clockId
                     val info =
@@ -235,7 +232,6 @@ open class ClockRegistry(
                 plugin: ClockProviderPlugin,
                 manager: PluginLifecycleManager<ClockProviderPlugin>,
             ) {
-                plugin ?: return
                 for (clock in plugin.getClocks()) {
                     val id = clock.clockId
                     val info = availableClocks[id]
@@ -329,17 +325,6 @@ open class ClockRegistry(
     var isRegistered: Boolean = false
         private set
 
-    private fun parseClockSettingsOrNull(raw: String?): ClockSettings? {
-        if (raw.isNullOrBlank()) return null
-        if (raw.equals("null", ignoreCase = true)) return null
-
-        return try {
-            ClockSettings.fromJson(JSONObject(raw))
-        } catch (_: Exception) {
-            null
-        }
-    }
-
     @OpenForTesting
     open fun querySettings() {
         assert.isNotMainThread()
@@ -358,7 +343,7 @@ open class ClockRegistry(
                             Settings.Secure.LOCK_SCREEN_CUSTOM_CLOCK_FACE,
                         )
                     }
-                parseClockSettingsOrNull(json)
+                json?.let { ClockSettings.fromJson(JSONObject(it)) }
             } catch (ex: Exception) {
                 logger.e("Failed to parse clock settings", ex)
                 null

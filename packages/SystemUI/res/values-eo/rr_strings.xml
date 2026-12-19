@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="charging_vfx_night_mode">Nokta reĝimo</string>
+    <string name="qs_custom_volume_sound">Sono</string>
+    <string name="qs_custom_default">Defaŭlte</string>
+    <string name="qs_custom_done">Farite</string>
+    <string name="qs_custom_none">Nenio</string>
+    <string name="qs_custom_tab_color">Koloro</string>
+    <string name="qs_custom_tab_theme">Etoso</string>
+    <string name="qs_custom_theme">Etoso</string>
+    <string name="rr_shortcut_calculator">Kalkulilo</string>
+    <string name="clock_info_today">Hodiaŭ</string>
+    <string name="qs_sound_tile_vibrate">Vibri</string>
+    <string name="qs_network_tile_label">Reto</string>
+    <string name="qs_usb_tile_always">Ĉiam</string>
+    <string name="qs_custom_sliders_always">Ĉiam</string>
+    <string name="quick_settings_screenshot_label">Ekrankopio</string>
+</resources>

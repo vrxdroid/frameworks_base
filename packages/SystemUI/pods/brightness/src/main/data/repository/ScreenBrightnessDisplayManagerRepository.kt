@@ -17,8 +17,12 @@
 package com.android.systemui.brightness.data.repository
 
 import android.annotation.SuppressLint
+import android.content.Context
+import android.database.ContentObserver
 import android.hardware.display.BrightnessInfo
 import android.hardware.display.DisplayManager
+import android.os.UserHandle
+import android.provider.Settings
 import com.android.systemui.brightness.data.model.LinearBrightness
 import com.android.systemui.brightness.data.model.formatBrightness
 import com.android.systemui.brightness.data.model.logDiffForTable
@@ -26,14 +30,15 @@ import com.android.systemui.brightness.shared.BrightnessLog
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.dagger.qualifiers.Background
-import com.android.systemui.dagger.qualifiers.DisplayId
 import com.android.systemui.log.LogBuffer
 import com.android.systemui.log.core.LogLevel
 import com.android.systemui.log.table.TableLogBuffer
+import com.android.systemui.shade.ShadeDisplayAware
 import com.android.systemui.utils.coroutines.flow.conflatedCallbackFlow
 import javax.inject.Inject
 import kotlin.coroutines.CoroutineContext
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
@@ -41,6 +46,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
@@ -48,17 +54,19 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @SuppressLint("MissingPermission")
 @SysUISingleton
 public class ScreenBrightnessDisplayManagerRepository
 @Inject
 constructor(
-    @DisplayId private val displayId: Int,
+    @ShadeDisplayAware private val displayId: StateFlow<Int>,
     private val displayManager: DisplayManager,
     @BrightnessLog private val logBuffer: LogBuffer,
     @BrightnessLog private val tableBuffer: TableLogBuffer,
     @Application private val applicationScope: CoroutineScope,
     @Background private val backgroundContext: CoroutineContext,
+    @Application private val context: Context,
 ) : ScreenBrightnessRepository {
 
     private val apiQueue = Channel<SetBrightnessMethod>(capacity = Channel.UNLIMITED)
@@ -68,12 +76,13 @@ constructor(
             for (call in apiQueue) {
                 val bounds = getMinMaxLinearBrightness()
                 val value = call.value.clamp(bounds.first, bounds.second).floatValue
+                val targetDisplayId = displayId.value
                 when (call) {
                     is SetBrightnessMethod.Temporary -> {
-                        displayManager.setTemporaryBrightness(displayId, value)
+                        displayManager.setTemporaryBrightness(targetDisplayId, value)
                     }
                     is SetBrightnessMethod.Permanent -> {
-                        displayManager.setBrightness(displayId, value)
+                        displayManager.setBrightness(targetDisplayId, value)
                     }
                 }
                 logBrightnessChange(call is SetBrightnessMethod.Permanent, value)
@@ -82,6 +91,16 @@ constructor(
     }
 
     private val brightnessInfo: StateFlow<BrightnessInfo?> =
+        displayId
+            .flatMapLatest { brightnessInfoFor(it) }
+            .flowOn(backgroundContext)
+            .stateIn(
+                applicationScope,
+                SharingStarted.WhileSubscribed(replayExpirationMillis = 0L),
+                null,
+            )
+
+    private fun brightnessInfoFor(targetDisplayId: Int): Flow<BrightnessInfo?> =
         conflatedCallbackFlow {
                 val listener =
                     object : DisplayManager.DisplayListener {
@@ -90,9 +109,7 @@ constructor(
                         override fun onDisplayRemoved(displayId: Int) {}
 
                         override fun onDisplayChanged(displayId: Int) {
-                            if (
-                                displayId == this@ScreenBrightnessDisplayManagerRepository.displayId
-                            ) {
+                            if (displayId == targetDisplayId) {
                                 trySend(Unit)
                             }
                         }
@@ -106,17 +123,11 @@ constructor(
                 awaitClose { displayManager.unregisterDisplayListener(listener) }
             }
             .onStart { emit(Unit) }
-            .map { brightnessInfoValue() }
-            .flowOn(backgroundContext)
-            .stateIn(
-                applicationScope,
-                SharingStarted.WhileSubscribed(replayExpirationMillis = 0L),
-                null,
-            )
+            .map { brightnessInfoValue(targetDisplayId) }
 
-    private suspend fun brightnessInfoValue(): BrightnessInfo? {
+    private suspend fun brightnessInfoValue(targetDisplayId: Int): BrightnessInfo? {
         return withContext(backgroundContext) {
-            displayManager.getDisplay(displayId).brightnessInfo
+            displayManager.getDisplay(targetDisplayId)?.brightnessInfo
         }
     }
 
@@ -135,7 +146,7 @@ constructor(
             .stateIn(applicationScope, SharingStarted.WhileSubscribed(), LinearBrightness(1f))
 
     override suspend fun getMinMaxLinearBrightness(): Pair<LinearBrightness, LinearBrightness> {
-        val brightnessInfo = brightnessInfo.value ?: brightnessInfoValue()
+        val brightnessInfo = brightnessInfo.value ?: brightnessInfoValue(displayId.value)
         val min = brightnessInfo?.brightnessMinimum ?: 0f
         val max = brightnessInfo?.brightnessMaximum ?: 1f
         return LinearBrightness(min) to LinearBrightness(max)
@@ -160,6 +171,43 @@ constructor(
 
     override fun setBrightness(value: LinearBrightness) {
         apiQueue.trySend(SetBrightnessMethod.Permanent(value))
+    }
+
+    override val isAutoBrightnessEnabledFlow: StateFlow<Boolean> =
+        conflatedCallbackFlow {
+            val uri = Settings.System.getUriFor(Settings.System.SCREEN_BRIGHTNESS_MODE)
+            val observer = object : ContentObserver(null) {
+                override fun onChange(selfChange: Boolean) {
+                    trySend(isAutoBrightnessEnabled())
+                }
+            }
+            context.contentResolver.registerContentObserver(uri, false, observer, UserHandle.USER_ALL)
+            trySend(isAutoBrightnessEnabled())
+            awaitClose {
+                context.contentResolver.unregisterContentObserver(observer)
+            }
+        }
+        .flowOn(backgroundContext)
+        .stateIn(applicationScope, SharingStarted.WhileSubscribed(), isAutoBrightnessEnabled())
+
+    fun isAutoBrightnessEnabled(): Boolean {
+        return Settings.System.getIntForUser(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
+            UserHandle.USER_CURRENT
+        ) != Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+    }
+
+    override fun toggleBrightnessMode() {
+        val enabled = isAutoBrightnessEnabled()
+        Settings.System.putIntForUser(
+            context.contentResolver,
+            Settings.System.SCREEN_BRIGHTNESS_MODE,
+            if (enabled) Settings.System.SCREEN_BRIGHTNESS_MODE_MANUAL
+            else Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC,
+            UserHandle.USER_CURRENT
+        )
     }
 
     private sealed interface SetBrightnessMethod {

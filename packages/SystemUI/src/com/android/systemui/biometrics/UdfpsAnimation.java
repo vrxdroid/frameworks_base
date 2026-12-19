@@ -18,11 +18,13 @@ package com.android.systemui.biometrics;
 
 import static android.content.Intent.ACTION_USER_SWITCHED;
 
+import static com.android.systemui.doze.util.BurnInHelperKt.getBurnInOffset;
+import static com.android.systemui.doze.util.BurnInHelperKt.getBurnInProgressOffset;
+
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
-import android.database.ContentObserver;
 import android.content.pm.PackageManager;
 import android.content.res.Resources;
 import android.graphics.PixelFormat;
@@ -30,20 +32,22 @@ import android.graphics.Point;
 import android.graphics.drawable.AnimationDrawable;
 import android.graphics.drawable.Drawable;
 import android.hardware.fingerprint.FingerprintSensorPropertiesInternal;
-import android.net.Uri;
 import android.os.Handler;
-import android.os.Looper;
 import android.os.UserHandle;
 import android.provider.Settings;
-import android.util.DisplayUtils;
+import android.util.AttributeSet;
 import android.util.Log;
+import android.util.MathUtils;
 import android.view.Gravity;
+import android.view.View;
 import android.view.WindowManager;
 import android.widget.ImageView;
+import android.graphics.Rect;
 
 import com.android.systemui.Dependency;
 import com.android.systemui.res.R;
 import com.android.systemui.biometrics.AuthController;
+import com.android.systemui.plugins.statusbar.StatusBarStateController;
 import com.android.systemui.statusbar.policy.KeyguardStateController;
 
 public class UdfpsAnimation extends ImageView {
@@ -64,13 +68,15 @@ public class UdfpsAnimation extends ImageView {
     private final int mMaxBurnInOffsetX;
     private final int mMaxBurnInOffsetY;
 
-    private static final String UDFPS_ANIMATIONS_PACKAGE = "com.power.hub.udfps.animations";
+    private static final String UDFPS_ANIMATIONS_PACKAGE = "com.resurrection.udfps.animations";
 
     private final KeyguardStateController mKeyguardStateController;
     private final AuthController mAuthController;
     private final FingerprintSensorPropertiesInternal mProps;
 
     private boolean mAnimationAdded = false;
+    private int mStyle = -1;
+    private final Handler mBgHandler;
 
     private final KeyguardStateController.Callback keyguardStateCallback = new KeyguardStateController.Callback() {
         @Override
@@ -93,14 +99,6 @@ public class UdfpsAnimation extends ImageView {
         }
     };
 
-    private final ContentObserver mAnimStyleObserver = new ContentObserver(
-            new Handler(Looper.getMainLooper())) {
-        @Override
-        public void onChange(boolean selfChange, Uri uri) {
-            updateAnimationStyle();
-        }
-    };
-
     public UdfpsAnimation(Context context, WindowManager windowManager,
            FingerprintSensorPropertiesInternal props, AuthController authController) {
         super(context);
@@ -111,6 +109,7 @@ public class UdfpsAnimation extends ImageView {
         mWindowManager = windowManager;
 
         mKeyguardStateController = Dependency.get(KeyguardStateController.class);
+        mBgHandler = new Handler(Dependency.get(Dependency.BG_LOOPER));
 
         float scaleFactor = getDisplayFactor();
 
@@ -141,10 +140,6 @@ public class UdfpsAnimation extends ImageView {
             IntentFilter filter = new IntentFilter(ACTION_USER_SWITCHED);
             mContext.registerReceiverAsUser(mIntentReceiver, UserHandle.ALL, filter, null, null);
 
-            mContext.getContentResolver().registerContentObserver(
-                    Settings.System.getUriFor(Settings.System.UDFPS_ANIM_STYLE),
-                    false, mAnimStyleObserver, UserHandle.USER_CURRENT);
-
             updateAnimationStyle();
 
             mKeyguardStateController.addCallback(keyguardStateCallback);
@@ -153,22 +148,30 @@ public class UdfpsAnimation extends ImageView {
     }
 
     private void updateAnimationStyle() {
-        int value = Settings.System.getIntForUser(mContext.getContentResolver(),
+        final int value = Settings.System.getIntForUser(mContext.getContentResolver(),
                 Settings.System.UDFPS_ANIM_STYLE, 0, UserHandle.USER_CURRENT);
-        mContext.getMainExecutor().execute(() -> {
-            updateAnimationStyle(value);
+        if (value == mStyle) {
+            return;
+        }
+        mStyle = value;
+        mBgHandler.post(() -> {
+            final Drawable bgDrawable = value == 0 ? null : getBgDrawable(value);
+            mContext.getMainExecutor().execute(() -> {
+                if (value == mStyle) {
+                    updateAnimationStyle(bgDrawable);
+                }
+            });
         });
     }
 
-    private void updateAnimationStyle(int styleIdx) {
+    private void updateAnimationStyle(Drawable bgDrawable) {
         setBackground(null);
         if (recognizingAnim != null) {
             recognizingAnim.stop();
             clearAnimation();
             recognizingAnim = null;
         }
-        Drawable bgDrawable = getBgDrawable(styleIdx);
-        if (styleIdx != 0 && bgDrawable != null) {
+        if (bgDrawable != null) {
             setBackground(bgDrawable);
             recognizingAnim = bgDrawable instanceof AnimationDrawable ? (AnimationDrawable) bgDrawable : null;
         }
@@ -210,7 +213,7 @@ public class UdfpsAnimation extends ImageView {
     }
 
     private float getDisplayFactor() {
-        return DisplayUtils.getScaleFactor(mContext);
+        return mAuthController.getScaleFactor();
     }
 
     public void updatePosition() {
@@ -287,7 +290,6 @@ public class UdfpsAnimation extends ImageView {
     public void removeAnimation() {
         hide();
         if (mAnimationAdded) {
-            mContext.getContentResolver().unregisterContentObserver(mAnimStyleObserver);
             mContext.unregisterReceiver(mIntentReceiver);
             mKeyguardStateController.removeCallback(keyguardStateCallback);
             mAnimationAdded = false;

@@ -167,7 +167,6 @@ import com.android.systemui.shade.ShadeDisplayAware;
 import com.android.systemui.shared.system.TaskStackChangeListener;
 import com.android.systemui.shared.system.TaskStackChangeListeners;
 import com.android.systemui.statusbar.StatusBarState;
-import com.android.systemui.statusbar.phone.DozeParameters;
 import com.android.systemui.statusbar.phone.KeyguardBypassController;
 import com.android.systemui.statusbar.policy.DevicePostureController;
 import com.android.systemui.statusbar.policy.DevicePostureController.DevicePostureInt;
@@ -175,7 +174,6 @@ import com.android.systemui.telephony.TelephonyListenerManager;
 import com.android.systemui.user.domain.interactor.SelectedUserInteractor;
 import com.android.systemui.util.Assert;
 import com.android.systemui.util.kotlin.JavaAdapter;
-import com.android.systemui.util.ScrimUtils;
 
 import dalvik.annotation.optimization.NeverCompile;
 
@@ -331,7 +329,6 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
         }
     };
     private final FaceWakeUpTriggersConfig mFaceWakeUpTriggersConfig;
-    private final Provider<DozeParameters> mDozeParameters;
 
     private final Object mSimDataLockObject = new Object();
     HashMap<Integer, SimData> mSimDatasBySlotId = new HashMap<>();
@@ -2147,8 +2144,6 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
             }
         }
         Trace.endSection();
-
-        ScrimUtils.get().onStartedWakingUp();
     }
 
     protected void handleStartedGoingToSleep(int arg1) {
@@ -2161,26 +2156,23 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
                 cb.onStartedGoingToSleep(arg1);
             }
         }
+        mGoingToSleep = true;
         // Resetting assistant visibility state as the device is going to sleep now.
         // TaskStackChangeListener gets triggered a little late when we transition to AoD,
         // which results in face auth running once on AoD.
         mAssistantVisible = false;
-        mLogger.d("Started going to sleep, mAssistantVisible=false");
+        mLogger.d("Started going to sleep, mGoingToSleep=true, mAssistantVisible=false");
         updateFingerprintListeningState(BIOMETRIC_ACTION_UPDATE);
     }
 
     protected void handleFinishedGoingToSleep(int arg1) {
         Assert.isMainThread();
+        mGoingToSleep = false;
         for (int i = 0; i < mCallbacks.size(); i++) {
             KeyguardUpdateMonitorCallback cb = mCallbacks.get(i).get();
             if (cb != null) {
                 cb.onFinishedGoingToSleep(arg1);
             }
-        }
-        final int userId = mSelectedUserInteractor.getSelectedUserId();
-        final boolean canFpUnlock = isUnlockWithFingerprintPossible(userId);
-        if (canFpUnlock && mDozeParameters.get().getAlwaysOn()) {
-            mGoingToSleep = false;
         }
         updateFingerprintListeningState(BIOMETRIC_ACTION_UPDATE);
     }
@@ -2188,9 +2180,6 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
     private void handleScreenTurnedOff() {
         Assert.isMainThread();
         mHardwareFingerprintUnavailableRetryCount = 0;
-        mGoingToSleep = false;
-        ScrimUtils.get().onScreenTurnedOff();
-        updateFingerprintListeningState(BIOMETRIC_ACTION_UPDATE);
     }
 
     private void handleDreamingStateChanged(int dreamStart) {
@@ -2303,8 +2292,7 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
             Provider<CommunalSceneInteractor> communalSceneInteractor,
             Provider<KeyguardServiceShowLockscreenInteractor>
                     keyguardServiceShowLockscreenInteractor,
-            Provider<DeviceUnlockedInteractor> deviceUnlockedInteractor,
-            Provider<DozeParameters> dozeParameters) {
+            Provider<DeviceUnlockedInteractor> deviceUnlockedInteractor) {
         mContext = context;
         mSubscriptionManager = subscriptionManager;
         mUserTracker = userTracker;
@@ -2364,7 +2352,6 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
         if (mPocketManager != null) {
             mPocketManager.addCallback(mPocketCallback);
         }
-        mDozeParameters = dozeParameters;
 
         mHandler = new Handler(mainLooper) {
             @Override
@@ -2526,9 +2513,8 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
             }
             // Don't override if a valid battery status update has come in
             final BatteryStatus status = new BatteryStatus(BATTERY_STATUS_UNKNOWN,
-                    /* level= */ level, /* plugged= */
-		    0, CHARGING_POLICY_DEFAULT, /* maxChargingWattage= */0.0f, /* present= */true,
-                    0.0f, 0.0f, 0.0f, false);
+                    /* level= */ level, /* plugged= */ 0, CHARGING_POLICY_DEFAULT,
+                    /* maxChargingWattage= */0, /* present= */true);
             mMainExecutor.execute(() -> {
                 if (mBatteryStatus == null) {
                     handleBatteryUpdate(status);
@@ -2800,7 +2786,6 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
         public void onUserChanged(int newUser, Context userContext) {
             mHandler.sendMessage(mHandler.obtainMessage(MSG_USER_SWITCH_COMPLETE,
                     newUser, 0));
-            ScrimUtils.get().onUserChanged();
         }
     };
 
@@ -3200,8 +3185,7 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
 
         boolean shouldListen = shouldListenKeyguardState && shouldListenUserState
                 && shouldListenBouncerState && shouldListenUdfpsState && !mBiometricPromptShowing
-                && shouldListenSecureLockDeviceState && shouldListenFpsState && !mIsDeviceInPocket
-                && (!mGoingToSleep || !isUdfps);
+                && shouldListenSecureLockDeviceState && shouldListenFpsState && !mIsDeviceInPocket;
         logListenerModelData(
                 new KeyguardFingerprintListenModel(
                     System.currentTimeMillis(),
@@ -3848,10 +3832,14 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
         }
 
         // change in charging current while plugged in
-        if (nowPluggedIn &&
-              (current.maxChargingWattage != old.maxChargingWattage ||
-               current.maxChargingCurrent != old.maxChargingCurrent ||
-               current.maxChargingVoltage != old.maxChargingVoltage)) {
+        if (nowPluggedIn && (current.maxChargingWattage != old.maxChargingWattage
+                || current.maxChargingCurrent != old.maxChargingCurrent
+                || current.maxChargingVoltage != old.maxChargingVoltage)) {
+            return true;
+        }
+
+        // change in battery temperature while plugged in
+        if (nowPluggedIn && current.temperature != old.temperature) {
             return true;
         }
 
@@ -3862,11 +3850,6 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
 
         // change in battery is present or not
         if (old.present != current.present) {
-            return true;
-        }
-
-        // change in battery temperature
-        if (old.temperature != current.temperature) {
             return true;
         }
 
@@ -4190,15 +4173,11 @@ public class KeyguardUpdateMonitor implements TrustManager.TrustListener, CoreSt
     public void dispatchStartedWakingUp(@PowerManager.WakeReason int pmWakeReason) {
         synchronized (this) {
             mDeviceInteractive = true;
-            mGoingToSleep = false;
         }
         mHandler.sendMessage(mHandler.obtainMessage(MSG_STARTED_WAKING_UP, pmWakeReason, 0));
     }
 
     public void dispatchStartedGoingToSleep(int why) {
-        synchronized (this) {
-            mGoingToSleep = true;
-        }
         mHandler.sendMessage(mHandler.obtainMessage(MSG_STARTED_GOING_TO_SLEEP, why, 0));
     }
 

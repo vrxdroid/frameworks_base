@@ -88,6 +88,8 @@ import com.android.systemui.Flags;
 
 import dagger.Lazy;
 
+import lineageos.providers.LineageSettings;
+
 import java.io.PrintWriter;
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
@@ -107,6 +109,7 @@ public class NotificationShadeWindowControllerImpl
 
     private static final String TAG = "NotificationShadeWindowController";
     private static final int MAX_STATE_CHANGES_BUFFER_SIZE = 100;
+    private static final String KEYGUARD_MAX_REFRESH_RATE = "keyguard_max_refresh_rate";
 
     private final Context mContext;
     private final WindowRootViewComponent.Factory mWindowRootViewComponentFactory;
@@ -119,8 +122,8 @@ public class NotificationShadeWindowControllerImpl
     private final LayoutParams mLpChanged;
     private final long mLockScreenDisplayTimeout;
     private final float mKeyguardPreferredRefreshRate; // takes precedence over max
-    private final float mKeyguardMaxRefreshRate;
-    private final float mAODMaxRefreshRate;
+    private final int mKeyguardMaxRefreshRateDefault;
+    private float mKeyguardMaxRefreshRate;
     private final KeyguardViewMediator mKeyguardViewMediator;
     private final KeyguardBypassController mKeyguardBypassController;
     private final Executor mBackgroundExecutor;
@@ -231,15 +234,10 @@ public class NotificationShadeWindowControllerImpl
         // Running on the highest frame rate available can be expensive.
         // Let's specify a preferred refresh rate, and allow higher FPS only when we
         // know that we're not falsing (because we unlocked.)
-        mKeyguardMaxRefreshRate =
+        mKeyguardMaxRefreshRateDefault =
                 context.getResources().getInteger(R.integer.config_keyguardMaxRefreshRate);
+        updateKeyguardMaxRefreshRate();
         mTopUiController = topUiController;
-
-        // Same as described above but limited to AOD
-        // Allows using a different rate for each
-        mAODMaxRefreshRate = context.getResources()
-                .getInteger(R.integer.config_aodMaxRefreshRate);
-
         mKeyguardSurfaceBehindInteractor = keyguardSurfaceBehindInteractor;
 
         if (SceneContainerFlag.isEnabled()) {
@@ -307,14 +305,19 @@ public class NotificationShadeWindowControllerImpl
         }
     }
 
+    private void updateKeyguardMaxRefreshRate() {
+        mKeyguardMaxRefreshRate = Settings.System.getInt(mContext.getContentResolver(),
+                KEYGUARD_MAX_REFRESH_RATE, mKeyguardMaxRefreshRateDefault);
+    }
+
     private boolean shouldEnableKeyguardScreenRotation() {
         boolean enableAccelerometerRotation =
                 Settings.System.getInt(mContext.getContentResolver(),
                 Settings.System.ACCELEROMETER_ROTATION, 0) != 0;
         boolean enableLockScreenRotation =
-                Settings.System.getInt(mContext.getContentResolver(),
-                Settings.System.LOCKSCREEN_ROTATION,
-                mContext.getResources().getBoolean(com.android.internal.R.bool.
+                LineageSettings.System.getInt(mContext.getContentResolver(),
+                LineageSettings.System.LOCKSCREEN_ROTATION,
+                mContext.getResources().getBoolean(org.lineageos.platform.internal.R.bool.
                         config_lockScreenRotationEnabledByDefault) ? 1 : 0) != 0;
         return mKeyguardStateController.isKeyguardScreenRotationAllowed()
                 && (enableLockScreenRotation && enableAccelerometerRotation);
@@ -452,8 +455,6 @@ public class NotificationShadeWindowControllerImpl
     private void applyKeyguardFlags(NotificationShadeWindowState state) {
         final boolean keyguardOrAod =
                 state.keyguardShowing || (state.dozing && mDozeParameters.getAlwaysOn());
-        boolean wasKeyguardRateSet = false;
-
         if ((keyguardOrAod && !state.mediaBackdropShowing && !state.lightRevealScrimOpaque)
                 || (!SceneContainerFlag.isEnabled()
                         && mKeyguardViewMediator.isAnimatingBetweenKeyguardAndSurfaceBehind())
@@ -489,7 +490,6 @@ public class NotificationShadeWindowControllerImpl
                 // Both max and min display refresh rate must be set to take effect:
                 mLpChanged.preferredMaxDisplayRefreshRate = mKeyguardPreferredRefreshRate;
                 mLpChanged.preferredMinDisplayRefreshRate = mKeyguardPreferredRefreshRate;
-                wasKeyguardRateSet = true;
             } else {
                 mLpChanged.preferredMaxDisplayRefreshRate = 0;
                 mLpChanged.preferredMinDisplayRefreshRate = 0;
@@ -505,12 +505,13 @@ public class NotificationShadeWindowControllerImpl
                             && !state.keyguardGoingAway;
             if (state.dozing || bypassOnKeyguard) {
                 mLpChanged.preferredMaxDisplayRefreshRate = mKeyguardMaxRefreshRate;
-                wasKeyguardRateSet = true;
             } else {
                 mLpChanged.preferredMaxDisplayRefreshRate = 0;
             }
             Trace.setCounter(
                     "display_max_refresh_rate", (long) mLpChanged.preferredMaxDisplayRefreshRate);
+        } else {
+            mLpChanged.preferredMaxDisplayRefreshRate = 0;
         }
 
         if (state.bouncerShowing) {
@@ -523,19 +524,6 @@ public class NotificationShadeWindowControllerImpl
             mLpChanged.inputFeatures |= LayoutParams.INPUT_FEATURE_SENSITIVE_FOR_PRIVACY;
         } else {
             mLpChanged.inputFeatures &= ~LayoutParams.INPUT_FEATURE_SENSITIVE_FOR_PRIVACY;
-        }
-
-        if (mAODMaxRefreshRate > 0) {
-            if (state.dozing) {
-                // limit on AOD & ambient if we have that set
-                // overrides set max keyguard rate
-                mLpChanged.preferredMaxDisplayRefreshRate = mAODMaxRefreshRate;
-            } else if (!wasKeyguardRateSet) {
-                // un-limit when out, but only if max keyguard rate wasn't set
-                mLpChanged.preferredMaxDisplayRefreshRate = 0;
-            }
-            Trace.setCounter("display_max_refresh_rate",
-                        (long) mLpChanged.preferredMaxDisplayRefreshRate);
         }
     }
 
@@ -565,6 +553,7 @@ public class NotificationShadeWindowControllerImpl
         boolean panelFocusable = state.notificationShadeFocusable && state.shadeOrQsExpanded;
         if (state.bouncerShowing && (state.keyguardOccluded || state.keyguardNeedsInput)
                 || (ENABLE_REMOTE_INPUT && state.remoteInputActive)
+                || (panelFocusable && state.qsSearchFocused)
                 || state.glanceableHubShowing) {
             mLpChanged.flags &= ~LayoutParams.FLAG_NOT_FOCUSABLE;
             mLpChanged.flags &= ~LayoutParams.FLAG_ALT_FOCUSABLE_IM;
@@ -1037,6 +1026,12 @@ public class NotificationShadeWindowControllerImpl
         apply(mCurrentState);
     }
 
+    @Override
+    public void setQsSearchFocused(boolean focused) {
+        mCurrentState.qsSearchFocused = focused;
+        apply(mCurrentState);
+    }
+
     /**
      * Set whether the screen brightness is forced to the value we use for doze mode by the status
      * bar window.
@@ -1242,7 +1237,10 @@ public class NotificationShadeWindowControllerImpl
                     Settings.System.getUriFor(Settings.System.ACCELEROMETER_ROTATION),
                     false, this);
             context.getContentResolver().registerContentObserver(
-                    Settings.System.getUriFor(Settings.System.LOCKSCREEN_ROTATION),
+                    LineageSettings.System.getUriFor(LineageSettings.System.LOCKSCREEN_ROTATION),
+                    false, this);
+            context.getContentResolver().registerContentObserver(
+                    Settings.System.getUriFor(KEYGUARD_MAX_REFRESH_RATE),
                     false, this);
         }
 
@@ -1252,6 +1250,7 @@ public class NotificationShadeWindowControllerImpl
 
         @Override
         public void onChange(boolean selfChange) {
+            updateKeyguardMaxRefreshRate();
             // update the state
             apply(mCurrentState);
         }

@@ -18,6 +18,7 @@ package com.android.systemui.qs.tiles;
 
 import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_OFF;
 import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_OPPORTUNISTIC;
+import static android.net.ConnectivitySettingsManager.PRIVATE_DNS_MODE_PROVIDER_HOSTNAME;
 
 import android.content.Intent;
 import android.net.ConnectivitySettingsManager;
@@ -25,13 +26,13 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Settings;
 import android.service.quicksettings.Tile;
+import android.text.TextUtils;
 import android.widget.Switch;
 
 import androidx.annotation.Nullable;
 
 import com.android.internal.logging.MetricsLogger;
 import com.android.internal.logging.nano.MetricsProto.MetricsEvent;
-import com.android.systemui.Prefs;
 import com.android.systemui.animation.Expandable;
 import com.android.systemui.res.R;
 import com.android.systemui.dagger.qualifiers.Background;
@@ -44,17 +45,18 @@ import com.android.systemui.qs.QSHost;
 import com.android.systemui.qs.QsEventLogger;
 import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
-import com.android.systemui.statusbar.policy.KeyguardStateController;
-import com.android.systemui.util.settings.SettingObserver;
 import com.android.systemui.util.settings.GlobalSettings;
+import com.android.systemui.util.settings.SettingObserver;
 
 import javax.inject.Inject;
 
 /** Quick settings tile: DNS Tile **/
-public class DnsTile extends SecureQSTile<BooleanState> {
+public class DnsTile extends QSTileImpl<BooleanState> {
 
     public static final String TILE_SPEC = "dns";
-    private static final String KEY_PREV_MODE = "dns_tile_prev_mode";
+
+    @Nullable
+    private Icon mIcon = null;
 
     private final SettingObserver mSetting;
     private boolean mListening;
@@ -70,11 +72,10 @@ public class DnsTile extends SecureQSTile<BooleanState> {
             StatusBarStateController statusBarStateController,
             ActivityStarter activityStarter,
             QSLogger qsLogger,
-            GlobalSettings globalSettings,
-            KeyguardStateController keyguardStateController
+            GlobalSettings globalSettings
     ) {
         super(host, uiEventLogger, backgroundLooper, mainHandler, falsingManager, metricsLogger,
-                statusBarStateController, activityStarter, qsLogger, keyguardStateController);
+                statusBarStateController, activityStarter, qsLogger);
         mSetting = new SettingObserver(globalSettings, mHandler, Settings.Global.PRIVATE_DNS_MODE) {
             @Override
             protected void handleValueChanged(int value, boolean observedChange) {
@@ -110,21 +111,19 @@ public class DnsTile extends SecureQSTile<BooleanState> {
     }
 
     @Override
-    protected void handleClick(@Nullable Expandable expandable, boolean keyguardShowing) {
-        if (checkKeyguard(expandable, keyguardShowing)) {
-            return;
-        }
-
-        // don't toggle if not needed, just refresh state instead
+    protected void handleClick(@Nullable Expandable expandable) {
+        // Off, automatic, then the provider picked in Settings when there is one.
         final int mode = ConnectivitySettingsManager.getPrivateDnsMode(mContext);
-        final boolean stateEnabled = mState.value;
-        final boolean isEnabled = mode != PRIVATE_DNS_MODE_OFF;
-        if (stateEnabled && !isEnabled || !stateEnabled && isEnabled) {
-            refreshState();
-            return;
+        final int next;
+        if (mode == PRIVATE_DNS_MODE_OFF) {
+            next = PRIVATE_DNS_MODE_OPPORTUNISTIC;
+        } else if (mode == PRIVATE_DNS_MODE_OPPORTUNISTIC && !TextUtils.isEmpty(
+                ConnectivitySettingsManager.getPrivateDnsHostname(mContext))) {
+            next = PRIVATE_DNS_MODE_PROVIDER_HOSTNAME;
+        } else {
+            next = PRIVATE_DNS_MODE_OFF;
         }
-
-        setPrivateDnsEnabled(!stateEnabled);
+        ConnectivitySettingsManager.setPrivateDnsMode(mContext, next);
     }
 
     @Override
@@ -137,7 +136,11 @@ public class DnsTile extends SecureQSTile<BooleanState> {
     protected void handleUpdateState(BooleanState state, Object arg) {
         state.label = mContext.getString(
                 com.android.settingslib.R.string.select_private_dns_configuration_title);
-        state.icon = ResourceIcon.get(R.drawable.ic_settings_dns);
+        if (mIcon == null) {
+            mIcon = maybeLoadResourceIcon(
+                    R.drawable.ic_settings_dns);
+        }
+        state.icon = mIcon;
         state.expandedAccessibilityClassName = Switch.class.getName();
         state.contentDescription = state.label;
 
@@ -151,7 +154,7 @@ public class DnsTile extends SecureQSTile<BooleanState> {
 
     @Override
     public int getMetricsCategory() {
-        return MetricsEvent.VOLTAGE;
+        return MetricsEvent.QS_PANEL;
     }
 
     private String getSecondaryLabel(int mode) {
@@ -164,22 +167,5 @@ public class DnsTile extends SecureQSTile<BooleanState> {
         }
         // PRIVATE_DNS_MODE_PROVIDER_HOSTNAME
         return ConnectivitySettingsManager.getPrivateDnsHostname(mContext);
-    }
-
-    private void setPrivateDnsEnabled(boolean enabled) {
-        if (!enabled) {
-            // save current mode for returning
-            // double check it is not off!
-            final int mode = ConnectivitySettingsManager.getPrivateDnsMode(mContext);
-            if (mode == PRIVATE_DNS_MODE_OFF) return;
-            Prefs.putInt(mContext, KEY_PREV_MODE, mode);
-            ConnectivitySettingsManager.setPrivateDnsMode(mContext, PRIVATE_DNS_MODE_OFF);
-            return;
-        }
-        // return to the last state
-        int mode = Prefs.getInt(mContext, KEY_PREV_MODE, PRIVATE_DNS_MODE_OPPORTUNISTIC);
-        // never toggle off to off - use opportunistic
-        if (mode == PRIVATE_DNS_MODE_OFF) mode = PRIVATE_DNS_MODE_OPPORTUNISTIC;
-        ConnectivitySettingsManager.setPrivateDnsMode(mContext, mode);
     }
 }

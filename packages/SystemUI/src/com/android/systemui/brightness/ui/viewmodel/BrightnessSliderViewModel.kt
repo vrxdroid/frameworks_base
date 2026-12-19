@@ -21,7 +21,6 @@ import androidx.annotation.DrawableRes
 import androidx.annotation.FloatRange
 import androidx.annotation.StringRes
 import androidx.compose.runtime.getValue
-import androidx.core.content.res.ResourcesCompat
 import com.android.systemui.brightness.domain.interactor.BrightnessMirrorShowingInteractor
 import com.android.systemui.brightness.domain.interactor.BrightnessPolicyEnforcementInteractor
 import com.android.systemui.brightness.domain.interactor.ScreenBrightnessInteractor
@@ -30,11 +29,14 @@ import com.android.systemui.classifier.Classifier
 import com.android.systemui.classifier.domain.interactor.FalsingInteractor
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.common.shared.model.asIcon
+import com.android.systemui.graphics.ImageLoader
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.lifecycle.HydratedActivatable
 import com.android.systemui.res.R
 import com.android.systemui.settings.brightness.ui.BrightnessWarningToast
 import com.android.systemui.util.policy.PolicyRestriction
+import com.google.android.msdl.data.model.MSDLToken
+import com.google.android.msdl.domain.MSDLPlayer
 import dagger.Lazy
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedFactory
@@ -61,6 +63,8 @@ constructor(
     private val falsingInteractor: FalsingInteractor,
     @Assisted val supportsMirroring: Boolean,
     private val brightnessWarningToast: BrightnessWarningToast,
+    private val imageLoader: ImageLoader,
+    private val msdlPlayer: MSDLPlayer,
 ) : HydratedActivatable() {
 
     init {
@@ -73,10 +77,11 @@ constructor(
     val currentBrightness by
         screenBrightnessInteractor.gammaBrightness.hydratedStateOf(initialValue)
 
+    val autoMode by
+        screenBrightnessInteractor.isAutoBrightnessEnabledFlow.hydratedStateOf(false)
+
     val maxBrightness = screenBrightnessInteractor.maxGammaBrightness
     val minBrightness = screenBrightnessInteractor.minGammaBrightness
-
-    val autoMode by screenBrightnessInteractor.isAutoBrightnessEnabledFlow.hydratedStateOf()
 
     val policyRestriction = brightnessPolicyEnforcementInteractor.brightnessPolicyRestriction
 
@@ -99,13 +104,14 @@ constructor(
 
     suspend fun loadImage(@DrawableRes resId: Int, context: Context): Icon.Loaded? {
         return withTimeoutOrNull(500L) {
-            val drawable = ResourcesCompat.getDrawable(
-                context.resources,
-                resId,
-                context.theme
-            ) ?: return@withTimeoutOrNull null
-
-            drawable.asIcon(null, resId)
+            imageLoader
+                .loadDrawable(
+                    android.graphics.drawable.Icon.createWithResource(context, resId),
+                    context = context,
+                    maxHeight = 200,
+                    maxWidth = 200,
+                )
+                ?.asIcon(null, resId)
         }
     }
 
@@ -120,7 +126,9 @@ constructor(
     }
 
     fun onIconClick() {
+        val token = if (autoMode) MSDLToken.SWITCH_OFF else MSDLToken.SWITCH_ON
         screenBrightnessInteractor.toggleBrightnessMode()
+        msdlPlayer.playToken(token)
     }
 
     fun setIsDragging(dragging: Boolean) {

@@ -28,6 +28,8 @@ import android.graphics.Insets;
 import android.graphics.Rect;
 import android.graphics.drawable.Drawable;
 import android.os.Trace;
+import android.os.UserHandle;
+import android.provider.Settings;
 import android.util.AttributeSet;
 import android.util.TypedValue;
 import android.view.DisplayCutout;
@@ -46,10 +48,14 @@ import androidx.annotation.VisibleForTesting;
 import com.android.settingslib.Utils;
 import com.android.systemui.plugins.DarkIconDispatcher.DarkReceiver;
 import com.android.systemui.res.R;
+import com.android.systemui.rr.statusbar.DualRowLayout;
+import com.android.systemui.rr.statusbar.DualRowOptions;
+import com.android.systemui.rr.statusbar.NetworkIconContainer;
 import com.android.systemui.statusbar.layout.StatusBarContentInsetsProvider;
 import com.android.systemui.statusbar.phone.SysuiDarkIconDispatcher.DarkChange;
 import com.android.systemui.statusbar.phone.ui.TintedIconManager;
 import com.android.systemui.statusbar.phone.userswitcher.StatusBarUserSwitcherContainer;
+import com.android.systemui.statusbar.pipeline.shared.ui.view.StatusBarIconColor;
 import com.android.systemui.user.ui.binder.StatusBarUserChipViewBinder;
 import com.android.systemui.user.ui.viewmodel.StatusBarUserChipViewModel;
 
@@ -87,6 +93,8 @@ public class KeyguardStatusBarView extends RelativeLayout {
     private int mMinDotWidth;
     private View mSystemIconsContainer;
     private View mSystemIcons;
+    private NetworkIconContainer mNetworkIcons;
+    private DualRowOptions mDualRows = new DualRowOptions();
     private final MutableStateFlow<DarkChange> mDarkChange = StateFlowKt.MutableStateFlow(
             DarkChange.EMPTY);
 
@@ -114,6 +122,10 @@ public class KeyguardStatusBarView extends RelativeLayout {
     private final Rect mClipRect = new Rect(0, 0, 0, 0);
     private boolean mIsUserSwitcherEnabled;
 
+    private int mStatusBarExtraPaddingStart = 0;
+    private int mStatusBarExtraPaddingTop = 0;
+    private int mStatusBarExtraPaddingEnd = 0;
+
     public KeyguardStatusBarView(Context context, AttributeSet attrs) {
         super(context, attrs);
     }
@@ -123,11 +135,13 @@ public class KeyguardStatusBarView extends RelativeLayout {
         super.onFinishInflate();
         mSystemIconsContainer = findViewById(R.id.system_icons_container);
         mSystemIcons = findViewById(R.id.system_icons);
+        ((DualRowLayout) mSystemIcons).setRows(R.id.statusIcons, true);
         mMultiUserAvatar = findViewById(R.id.multi_user_avatar);
         mCarrierLabel = findViewById(R.id.keyguard_carrier_text);
         mCutoutSpace = findViewById(R.id.cutout_space_view);
         mStatusIconArea = findViewById(R.id.status_icon_area);
         mStatusIconContainer = findViewById(R.id.statusIcons);
+        mNetworkIcons = findViewById(R.id.statusIconsNetwork);
         mUserSwitcherContainer = findViewById(R.id.user_switcher_container);
         mIsPrivacyDotEnabled = mContext.getResources().getBoolean(R.bool.config_enablePrivacyDot);
         loadDimens();
@@ -153,22 +167,10 @@ public class KeyguardStatusBarView extends RelativeLayout {
 
         // System icons
         updateSystemIconsLayoutParams();
+        updateDualRows();
 
-        // mStatusIconArea
-        mStatusIconArea.setPaddingRelative(
-                mStatusIconArea.getPaddingStart(),
-                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top),
-                mStatusIconArea.getPaddingEnd(),
-                mStatusIconArea.getPaddingBottom()
-        );
-
-        // mCarrierLabel
-        mCarrierLabel.setPaddingRelative(
-                mCarrierLabel.getPaddingStart(),
-                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top),
-                mCarrierLabel.getPaddingEnd(),
-                mCarrierLabel.getPaddingBottom()
-        );
+        // Also pads mCarrierLabel, extra padding included.
+        updatePaddings();
 
         // mStatusIconContainer
         mStatusIconContainer.setPaddingRelative(
@@ -194,6 +196,19 @@ public class KeyguardStatusBarView extends RelativeLayout {
         updateKeyguardStatusBarHeight();
     }
 
+    void setDualRows(DualRowOptions dualRows) {
+        mDualRows = dualRows;
+        updateDualRows();
+    }
+
+    private void updateDualRows() {
+        final boolean rows = mDualRows.lockscreen(getResources().getConfiguration().orientation
+                == Configuration.ORIENTATION_PORTRAIT);
+        ((DualRowLayout) mSystemIcons).setDualRows(rows, mDualRows.iconsTop(),
+                mDualRows.corners(), mDualRows.gap(getResources().getDisplayMetrics().density));
+        mNetworkIcons.setShown(rows && mDualRows.networkTop());
+    }
+
     public void setUserSwitcherEnabled(boolean enabled) {
         mIsUserSwitcherEnabled = enabled;
     }
@@ -213,8 +228,27 @@ public class KeyguardStatusBarView extends RelativeLayout {
         mCarrierLabel.setLayoutParams(lp);
     }
 
+    private int convertToDip(int padding) {
+        return Math.round(TypedValue.applyDimension(
+                TypedValue.COMPLEX_UNIT_DIP,
+                padding,
+                mContext.getResources().getDisplayMetrics()));
+    }
+
     void loadDimens() {
         Resources res = getResources();
+        mStatusBarExtraPaddingStart = convertToDip(Settings.System.getIntForUser(
+                mContext.getContentResolver(),
+                Settings.System.STATUSBAR_EXTRA_PADDING_START, 0,
+                UserHandle.USER_CURRENT));
+        mStatusBarExtraPaddingTop = convertToDip(Settings.System.getIntForUser(
+                mContext.getContentResolver(),
+                Settings.System.STATUSBAR_EXTRA_PADDING_TOP, 0,
+                UserHandle.USER_CURRENT));
+        mStatusBarExtraPaddingEnd = convertToDip(Settings.System.getIntForUser(
+                mContext.getContentResolver(),
+                Settings.System.STATUSBAR_EXTRA_PADDING_END, 0,
+                UserHandle.USER_CURRENT));
         mSystemIconsSwitcherHiddenExpandedMargin = res.getDimensionPixelSize(
                 R.dimen.system_icons_switcher_hidden_expanded_margin);
         mStatusBarPaddingEnd = res.getDimensionPixelSize(
@@ -225,6 +259,24 @@ public class KeyguardStatusBarView extends RelativeLayout {
                 R.dimen.display_cutout_margin_consumption);
         mRoundedCornerPadding = res.getDimensionPixelSize(
                 R.dimen.rounded_corner_content_padding);
+    }
+
+    void updatePaddings() {
+        // mStatusIconArea
+        mStatusIconArea.setPaddingRelative(
+                mStatusIconArea.getPaddingStart(),
+                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top) + mStatusBarExtraPaddingTop,
+                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_end) + mStatusBarExtraPaddingEnd,
+                mStatusIconArea.getPaddingBottom()
+        );
+
+        // mCarrierLabel
+        mCarrierLabel.setPaddingRelative(
+                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_start) + mStatusBarExtraPaddingStart,
+                getResources().getDimensionPixelSize(R.dimen.status_bar_padding_top) + mStatusBarExtraPaddingTop,
+                mCarrierLabel.getPaddingEnd(),
+                mCarrierLabel.getPaddingBottom()
+        );
     }
 
     private void updateVisibilities() {
@@ -265,18 +317,12 @@ public class KeyguardStatusBarView extends RelativeLayout {
         LinearLayout.LayoutParams lp =
                 (LinearLayout.LayoutParams) mSystemIconsContainer.getLayoutParams();
 
-        // Use status_bar_padding_end to replace original
-        // system_icons_super_container_avatarless_margin_end to prevent different end alignment
-        // between PhoneStatusBarView and KeyguardStatusBarView
-        int baseMarginEnd = mStatusBarPaddingEnd;
+        // Don't use status_bar_padding_end here after all, since this is the nested system icon container,
+        // and we're going to be applying extra padding to the outer status_icon_area view instead.
         int marginEnd =
-                mKeyguardUserSwitcherEnabled ? mSystemIconsSwitcherHiddenExpandedMargin
-                        : baseMarginEnd;
+                mKeyguardUserSwitcherEnabled ? mSystemIconsSwitcherHiddenExpandedMargin : 0;
 
-        // Align PhoneStatusBar right margin/padding, only use
-        // 1. status bar layout: mPadding(consider round_corner + privacy dot)
-        // 2. icon container: R.dimen.status_bar_padding_end
-
+        // Align PhoneStatusBar right margin/padding
         if (marginEnd != lp.getMarginEnd()) {
             lp.setMarginEnd(marginEnd);
             mSystemIconsContainer.setLayoutParams(lp);
@@ -457,7 +503,9 @@ public class KeyguardStatusBarView extends RelativeLayout {
                 ? DarkIconDispatcherImpl.DEFAULT_ICON_TINT
                 : DarkIconDispatcherImpl.DEFAULT_INVERSE_ICON_TINT;
         float intensity = textColor == Color.WHITE ? 0 : 1;
-        mCarrierLabel.setTextColor(iconColor);
+        mCarrierLabel.setTextColor(StatusBarIconColor.get().color(
+                StatusBarIconColor.CLOCK | StatusBarIconColor.LOCK_SCREEN, luminance >= 0.5,
+                iconColor));
 
         TextView userSwitcherName = mUserSwitcherContainer.findViewById(R.id.current_user_name);
         if (userSwitcherName != null) {

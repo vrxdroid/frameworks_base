@@ -256,7 +256,7 @@ public enum ScrimState {
     AOD {
         @Override
         public void prepare(ScrimState previousState) {
-            final boolean alwaysOnEnabled = mDozeParameters.shouldShowAodUi();
+            final boolean alwaysOnEnabled = mDozeParameters.getAlwaysOn();
             final boolean quickPickupEnabled = mDozeParameters.isQuickPickupEnabled();
             final boolean isDocked = mDockManager.isDocked();
             mBlankScreen = mDisplayRequiresBlanking;
@@ -598,6 +598,14 @@ public enum ScrimState {
             tint = scrim == mScrimInFront ? ScrimController.DEBUG_FRONT_TINT
                     : ScrimController.DEBUG_BEHIND_TINT;
         }
+        TrackTracer.instantForGroup("scrim",
+                scrim == mScrimInFront ? "front_scrim_alpha" : "back_scrim_alpha",
+                (int) (alpha * 255));
+
+        TrackTracer.instantForGroup("scrim",
+                scrim == mScrimInFront ? "front_scrim_tint" : "back_scrim_tint",
+                Color.alpha(tint));
+
         scrim.setTint(tint);
         scrim.setViewAlpha(alpha);
     }

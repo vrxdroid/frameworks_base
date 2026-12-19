@@ -32,9 +32,6 @@ import android.animation.ValueAnimator;
 import android.annotation.IntDef;
 import android.annotation.SuppressLint;
 import android.content.Context;
-import android.database.ContentObserver;
-import android.os.UserHandle;
-import android.provider.Settings;
 import android.graphics.Color;
 import android.os.Handler;
 import android.util.Log;
@@ -54,6 +51,7 @@ import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.colorextraction.ColorExtractor.GradientColors;
 import com.android.internal.graphics.ColorUtils;
 import com.android.internal.util.ContrastColorUtil;
+import com.android.internal.util.catalyxx.GlassSettings;
 import com.android.internal.util.function.TriConsumer;
 import com.android.keyguard.BouncerPanelExpansionCalculator;
 import com.android.keyguard.KeyguardUpdateMonitor;
@@ -66,6 +64,7 @@ import com.android.systemui.bouncer.ui.BouncerColors;
 import com.android.systemui.dagger.SysUISingleton;
 import com.android.systemui.dagger.qualifiers.Main;
 import com.android.systemui.dock.DockManager;
+import com.android.systemui.glass.ui.OwnGlass;
 import com.android.systemui.keyguard.KeyguardUnlockAnimationController;
 import com.android.systemui.keyguard.domain.interactor.KeyguardInteractor;
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor;
@@ -213,6 +212,11 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     }
 
     /**
+     * Default alpha value for most scrims.
+     */
+    protected static final float KEYGUARD_SCRIM_ALPHA = 0.2f;
+
+    /**
      * The default scrim under the shade and dialogs.
      * This should not be lower than 0.54, otherwise we won't pass GAR.
      */
@@ -247,7 +251,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
 
     private float mAdditionalScrimBehindAlphaKeyguard = 0f;
     // Combined scrim behind keyguard alpha of default scrim + additional scrim
-    private float mScrimBehindAlphaKeyguard = 0f;
+    private float mScrimBehindAlphaKeyguard = KEYGUARD_SCRIM_ALPHA;
 
     private float mRawPanelExpansionFraction;
     private float mPanelScrimMinFraction;
@@ -286,6 +290,11 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     private boolean mScreenOn;
     private boolean mTransparentScrimBackground;
 
+    // Catalyxx single tone panel: the pulled-down panel gets one even shade,
+    // without the notifications scrim's darker area behind the notifications.
+    private boolean mSingleTone;
+    private final Runnable mSingleToneUpdater = this::updateSingleTone;
+
     // Scrim blanking callbacks
     private Runnable mPendingFrameCallback;
     private Runnable mBlankingTransitionRunnable;
@@ -295,7 +304,6 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     private boolean mKeyguardOccluded;
 
     private final KeyguardTransitionInteractor mKeyguardTransitionInteractor;
-    private boolean mUseDualTone = true;
     private final CoroutineDispatcher mMainDispatcher;
     private boolean mIsBouncerToGoneTransitionRunning = false;
     private final PrimaryBouncerToDreamingTransitionViewModel
@@ -310,6 +318,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 mScrimInFront.setViewAlpha(mInFrontAlpha);
 
                 mNotificationsAlpha = alphas.getNotificationsAlpha();
+                applySingleTone();
                 mNotificationsScrim.setViewAlpha(mNotificationsAlpha);
 
                 mBehindAlpha = alphas.getBehindAlpha();
@@ -457,22 +466,6 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         mNotificationsScrim = notificationsScrim;
         mScrimBehind = behindScrim;
         mScrimInFront = scrimInFront;
-        mContext.getContentResolver().registerContentObserver(
-                Settings.System.getUriFor(Settings.System.QS_DUAL_TONE),
-                false,
-                new ContentObserver(mHandler) {
-                    @Override
-                    public void onChange(boolean selfChange) {
-                        updateDualTone();
-                        if (mUseDualTone && mNotificationsScrim != null
-                                && mNotificationsScrim.getVisibility() != View.VISIBLE) {
-                            mNotificationsScrim.setVisibility(View.VISIBLE);
-                        }
-                        applyAndDispatchState();
-                        scheduleUpdate();
-                    }
-                },
-                UserHandle.USER_ALL);
         updateThemeColors();
         mNotificationsScrim.setScrimName(getScrimName(mNotificationsScrim));
         mScrimBehind.setScrimName(getScrimName(mScrimBehind));
@@ -490,6 +483,8 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
 
         mTransparentScrimBackground = notificationsScrim.getResources()
                 .getBoolean(R.bool.notification_scrim_transparent);
+        mSingleTone = OwnGlass.INSTANCE.isOn(GlassSettings.PLACE_NOTIFICATIONS);
+        OwnGlass.INSTANCE.addListener(mSingleToneUpdater);
         updateScrims();
         mKeyguardUpdateMonitor.registerCallback(mKeyguardVisibilityCallback);
 
@@ -524,9 +519,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                             mStatusBarKeyguardViewManager.onKeyguardFadedAway();
                         }
                         dispatchScrimsVisible();
-                        if (mScrimBehind != null) {
-                            dispatchBackScrimState(mScrimBehind.getViewAlpha());
-                        }
+                        dispatchBackScrimState(mScrimBehind.getViewAlpha());
                     }
                 };
 
@@ -736,9 +729,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             scheduleUpdate();
         }
 
-        if (mScrimBehind != null) {
-            dispatchBackScrimState(mScrimBehind.getViewAlpha());
-        }
+        dispatchBackScrimState(mScrimBehind.getViewAlpha());
     }
 
     private static void debugLog(String state) {
@@ -767,7 +758,11 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
      * This is used to apply additional keyguard dimming on top of the default scrim alpha value.
      */
     protected void applyCompositeAlphaOnScrimBehindKeyguard() {
-        setScrimBehindValues(mAdditionalScrimBehindAlphaKeyguard);
+        int compositeAlpha = ColorUtils.compositeAlpha(
+                (int) (255 * mAdditionalScrimBehindAlphaKeyguard),
+                (int) (255 * KEYGUARD_SCRIM_ALPHA));
+        float keyguardScrimAlpha = (float) compositeAlpha / 255;
+        setScrimBehindValues(keyguardScrimAlpha);
     }
 
     /**
@@ -914,9 +909,9 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         if (mClipsQsScrim) {
             // notification scrim's rounded corners are anti-aliased, but clipping of the QS/behind
             // scrim can't be and it's causing jagged corners. That's why notification scrim needs
-            // to overlap QS scrim by six pixels horizontally (left - 6 and right + 6)
+            // to overlap QS scrim by one pixel horizontally (left - 1 and right + 1)
             // see: b/186644628
-            mNotificationsScrim.setDrawableBounds(left - 6, top, right + 6, bottom);
+            mNotificationsScrim.setDrawableBounds(left - 1, top, right + 1, bottom);
             mScrimBehind.setBottomEdgePosition((int) top);
         } else {
             mNotificationsScrim.setDrawableBounds(left, top, right, bottom);
@@ -1065,6 +1060,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 mBehindAlpha = 0.0f;
                 mNotificationsAlpha = 0.0f;
             }
+            applySingleTone();
             return;
         }
 
@@ -1167,10 +1163,6 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
                 mBehindTint = behindTint;
             }
 
-            if (!mUseDualTone) {
-                mNotificationsAlpha = 0;
-            }
-
             // At the end of a launch animation over the lockscreen, the state is either KEYGUARD or
             // SHADE_LOCKED and this code is called. We have to set the notification alpha to 0
             // otherwise there is a flicker to its previous value.
@@ -1186,7 +1178,27 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             mAnimatingPanelExpansionOnUnlock = false;
         }
 
+        applySingleTone();
         assertAlphasValid();
+    }
+
+    private void updateSingleTone() {
+        final boolean singleTone = OwnGlass.INSTANCE.isOn(GlassSettings.PLACE_NOTIFICATIONS);
+        if (mSingleTone != singleTone) {
+            mSingleTone = singleTone;
+            applyAndDispatchState();
+        }
+    }
+
+    /**
+     * Single tone: the notifications scrim stays hidden, so the panel is the behind scrim alone,
+     * top to bottom. Not when QS clips the scrims: then the notifications scrim is the panel's
+     * only background and the behind scrim draws black.
+     */
+    private void applySingleTone() {
+        if (mSingleTone && !mClipsQsScrim) {
+            mNotificationsAlpha = 0f;
+        }
     }
 
     private void assertAlphasValid() {
@@ -1255,9 +1267,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         setOrAdaptCurrentAnimation(mScrimBehind);
         setOrAdaptCurrentAnimation(mNotificationsScrim);
         setOrAdaptCurrentAnimation(mScrimInFront);
-        if (mScrimBehind != null) {
-            dispatchBackScrimState(mScrimBehind.getViewAlpha());
-        }
+        dispatchBackScrimState(mScrimBehind.getViewAlpha());
     }
 
     /**
@@ -1325,7 +1335,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             mNeedsDrawableColorUpdate = false;
             // Only animate scrim color if the scrim view is actually visible
             boolean animateScrimInFront = mScrimInFront.getViewAlpha() != 0 && !mBlankScreen;
-            boolean animateBehindScrim = mScrimBehind != null && mScrimBehind.getViewAlpha() != 0 && !mBlankScreen;
+            boolean animateBehindScrim = mScrimBehind.getViewAlpha() != 0 && !mBlankScreen;
             boolean animateScrimNotifications = mNotificationsScrim.getViewAlpha() != 0
                     && !mBlankScreen;
 
@@ -1333,9 +1343,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             mScrimBehind.setColors(mColors, animateBehindScrim);
             mNotificationsScrim.setColors(mColors, animateScrimNotifications);
 
-            if (mScrimBehind != null) {
-                dispatchBackScrimState(mScrimBehind.getViewAlpha());
-            }
+            dispatchBackScrimState(mScrimBehind.getViewAlpha());
         }
         if (Flags.bouncerUiRevamp()) {
             // Blur the notification scrim as needed. The blur is needed only when we show the
@@ -1355,7 +1363,6 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         // Prevent notification scrim flicker when transitioning away from keyguard.
         if (mKeyguardStateController.isKeyguardGoingAway()) {
             mNotificationsAlpha = 0;
-            mBehindAlpha = 0;
         }
 
         // Prevent flickering for activities above keyguard and quick settings in keyguard.
@@ -1364,21 +1371,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
             mBehindAlpha = 0;
             mNotificationsAlpha = 0;
         }
-
-        if (mNotificationsScrim == null) {
-            return;
-        }
-
-        if (!mUseDualTone) {
-            mNotificationsAlpha = 0;
-            if (mNotificationsScrim.getVisibility() != View.GONE) {
-                mNotificationsScrim.setVisibility(View.GONE);
-            }
-        } else {
-            if (mNotificationsScrim.getVisibility() == View.GONE && mNotificationsAlpha > 0) {
-                mNotificationsScrim.setVisibility(View.VISIBLE);
-            }
-        }
+        applySingleTone();
 
         setScrimAlpha(mScrimInFront, mInFrontAlpha);
         setScrimAlpha(mScrimBehind, mBehindAlpha);
@@ -1401,7 +1394,6 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     private void dispatchScrimsVisible() {
         final ScrimView backScrim = mClipsQsScrim ? mNotificationsScrim : mScrimBehind;
         final int currentScrimVisibility;
-        if (mScrimInFront == null || backScrim == null) return;
         if (mScrimInFront.getViewAlpha() == 1 || backScrim.getViewAlpha() == 1) {
             currentScrimVisibility = OPAQUE;
         } else if (mScrimInFront.getViewAlpha() == 0 && backScrim.getViewAlpha() == 0) {
@@ -1481,18 +1473,17 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         if (mAnimatorListener != null) {
             anim.addListener(mAnimatorListener);
         }
+        final int initialScrimTint = scrim instanceof ScrimView ? ((ScrimView) scrim).getTint() :
+                Color.TRANSPARENT;
         anim.addUpdateListener(animation -> {
             final float startAlpha = (Float) scrim.getTag(TAG_START_ALPHA);
             final float animAmount = (float) animation.getAnimatedValue();
+            final int finalScrimTint = getCurrentScrimTint(scrim);
             final float finalScrimAlpha = getCurrentScrimAlpha(scrim);
             float alpha = MathUtils.lerp(startAlpha, finalScrimAlpha, animAmount);
             alpha = MathUtils.constrain(alpha, 0f, 1f);
-            updateScrimColor(
-                scrim,
-                alpha,
-                (mState == ScrimState.KEYGUARD || mState == ScrimState.AOD || mState == ScrimState.PULSING)
-                ? Color.BLACK : Color.TRANSPARENT
-            );
+            int tint = ColorUtils.blendARGB(initialScrimTint, finalScrimTint, animAmount);
+            updateScrimColor(scrim, alpha, tint);
             dispatchScrimsVisible();
         });
         anim.setInterpolator(mInterpolator);
@@ -1613,10 +1604,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     }
 
     private void updateScrim(ScrimView scrim, float alpha) {
-        float currentAlpha;
-
-        if (scrim == null) return;
-        currentAlpha = scrim.getViewAlpha();
+        final float currentAlpha = scrim.getViewAlpha();
 
         ValueAnimator previousAnimator = ViewState.getChildTag(scrim, TAG_KEY_ANIM);
         if (previousAnimator != null) {
@@ -1706,35 +1694,24 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         mScrimBehind.postOnAnimationDelayed(callback, 32 /* delayMillis */);
     }
 
-    private void updateDualTone() {
-        mUseDualTone = Settings.System.getIntForUser(
-                mContext.getContentResolver(),
-                Settings.System.QS_DUAL_TONE,
-                1,
-                UserHandle.USER_CURRENT) == 1;
-    }
-
     private void updateThemeColors() {
-        updateDualTone();
-
         if (mScrimBehind == null) return;
         int background = mContext.getColor(
                 com.android.internal.R.color.materialColorSurfaceDim);
         int accent = mContext.getColor(
                 com.android.internal.R.color.materialColorPrimary);
+        mColors.setMainColor(background);
+        mColors.setSecondaryColor(accent);
+        final boolean isBackgroundLight = !ContrastColorUtil.isColorDark(background);
+        mColors.setSupportsDarkText(isBackgroundLight);
+
         int surface;
         if (Flags.bouncerUiRevamp()) {
             surface = BouncerColors.surfaceColor(mContext, isBlurCurrentlySupported());
         } else {
-            surface = mContext.getColor(com.android.internal.R.color.materialColorSurface);
+            surface = mContext.getColor(
+                    com.android.internal.R.color.materialColorSurface);
         }
-
-        mColors.setMainColor(background);
-        mColors.setSecondaryColor(accent);
-
-        final boolean isMainColorLight = !ContrastColorUtil.isColorDark(background);
-        mColors.setSupportsDarkText(isMainColorLight);
-
         for (ScrimState state : ScrimState.values()) {
             state.setBouncerSurfaceColor(surface);
             state.setShadePanelColor(getShadePanelColor());
@@ -1753,12 +1730,8 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
     }
 
     private void onThemeChanged() {
-        if (mScrimBehind != null) cancelAnimator(ViewState.getChildTag(mScrimBehind, TAG_KEY_ANIM));
-        if (mNotificationsScrim != null) cancelAnimator(ViewState.getChildTag(mNotificationsScrim, TAG_KEY_ANIM));
-        if (mScrimInFront != null) cancelAnimator(ViewState.getChildTag(mScrimInFront, TAG_KEY_ANIM));
         updateThemeColors();
-        mState.prepare(mState);
-        applyAndDispatchState();
+        scheduleUpdate();
     }
 
     @Override
@@ -1767,6 +1740,7 @@ public class ScrimController implements ViewTreeObserver.OnPreDrawListener, Dump
         pw.print("  state: ");
         pw.println(mState);
         pw.println("    mClipQsScrim = " + mState.mClipQsScrim);
+        pw.println("    catalyxxSingleTone = " + mSingleTone);
 
         pw.print("  frontScrim:");
         pw.print(" viewAlpha=");

@@ -102,7 +102,7 @@ constructor(
     override fun isBypassEnabled() = bypassEnabled
 
     /** If face unlock dismisses the lock screen or keeps user on keyguard for the current user. */
-    var bypassEnabled: Boolean = false
+    var faceUnlockDismissesKeyguard: Boolean = false
         get() {
             val enabled =
                 when (bypassOverride) {
@@ -119,7 +119,22 @@ constructor(
             notifyListeners()
         }
 
-    var bypassEnabledBiometric: Boolean = false
+    /**
+     * Bypass as the lock screen layout sees it. RR: off while the media player shows, because
+     * bypass hides the notification stack the player lives in. Face unlock still skips the lock
+     * screen through [faceUnlockDismissesKeyguard].
+     */
+    val bypassEnabled: Boolean
+        get() = faceUnlockDismissesKeyguard && !lockscreenMediaActive
+
+    /** RR: true while the lock screen media player has something to show. */
+    var lockscreenMediaActive = false
+        set(value) {
+            if (field != value) {
+                field = value
+                notifyListeners()
+            }
+        }
 
     var bouncerShowing: Boolean = false
     var launchingAffordance: Boolean = false
@@ -158,7 +173,9 @@ constructor(
                     1
                 else 0
             tunerService.addTunable(
-                { key, _ -> bypassEnabledBiometric = tunerService.getValue(key, dismissByDefault) != 0 },
+                { key, _ ->
+                    faceUnlockDismissesKeyguard = tunerService.getValue(key, dismissByDefault) != 0
+                },
                 Settings.Secure.FACE_UNLOCK_DISMISSES_KEYGUARD,
             )
             lockscreenUserManager.addUserChangedListener(
@@ -201,8 +218,8 @@ constructor(
         biometricSourceType: BiometricSourceType,
         isStrongBiometric: Boolean,
     ): Boolean {
-        if (bypassEnabledBiometric) {
-            val can = biometricSourceType != BiometricSourceType.FACE || canBypass()
+        if (biometricSourceType == BiometricSourceType.FACE && faceUnlockDismissesKeyguard) {
+            val can = canBypass()
             if (!can) {
                 Log.d(
                     "KeyguardBypassController",
@@ -241,7 +258,7 @@ constructor(
 
     /** If keyguard can be dismissed because of bypass. */
     fun canBypass(): Boolean {
-        if (bypassEnabledBiometric) {
+        if (faceUnlockDismissesKeyguard) {
             return when {
                 bouncerShowing -> true
                 keyguardTransitionInteractor.getCurrentState() == KeyguardState.ALTERNATE_BOUNCER ->
@@ -275,7 +292,8 @@ constructor(
             pw.println("  mPendingUnlock: $pendingUnlock")
         }
         pw.println("  bypassEnabled: $bypassEnabled")
-        pw.println("  bypassEnabledBiometric: $bypassEnabledBiometric")
+        pw.println("  faceUnlockDismissesKeyguard: $faceUnlockDismissesKeyguard")
+        pw.println("  lockscreenMediaActive: $lockscreenMediaActive")
         pw.println("  canBypass: ${canBypass()}")
         pw.println("  bouncerShowing: $bouncerShowing")
         pw.println(

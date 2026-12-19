@@ -32,6 +32,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Arrangement.spacedBy
 import androidx.compose.foundation.layout.Box
@@ -39,10 +40,12 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -55,10 +58,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -67,6 +72,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.toggleableState
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.trace
 import com.android.app.tracing.coroutines.launchTraced as launch
 import com.android.compose.animation.Expandable
@@ -75,17 +81,35 @@ import com.android.compose.animation.rememberExpandableController
 import com.android.compose.animation.scene.ContentScope
 import com.android.compose.modifiers.thenIf
 import com.android.compose.theme.LocalAndroidColorScheme
+import com.android.compose.ui.graphics.drawInOverlay
+import com.android.internal.util.catalyxx.GlassSettings
 import com.android.mechanics.compose.modifier.verticalFadeContentReveal
 import com.android.mechanics.compose.modifier.verticalTactileSurfaceReveal
 import com.android.mechanics.effects.VerticalTactileSurfaceRevealEffect
 import com.android.systemui.Flags
 import com.android.systemui.animation.Expandable
 import com.android.systemui.animation.TransitionAnimator.Companion.dynamicTargetResolutionEnabled
+import com.android.systemui.brightness.ui.compose.ContainerColors
 import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.compose.modifiers.sysuiResTag
+import com.android.systemui.glass.ui.OwnGlass
+import com.android.systemui.glass.ui.compose.OwnGlassShown
+import com.android.systemui.glass.ui.compose.ownGlassRim
+import com.android.systemui.glass.ui.compose.ownGlassSquish
+import com.android.systemui.glass.ui.compose.ownGlassTouchPool
+import com.android.systemui.glass.ui.compose.rememberOwnGlassTouch
 import com.android.systemui.haptics.msdl.qs.TileHapticsViewModel
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.flags.QsDetailedView
+import com.android.systemui.qs.panels.shared.model.LocalQsGlass
+import com.android.systemui.qs.panels.shared.model.LocalQsGlassTune
+import com.android.systemui.qs.panels.shared.model.LocalQsTweaks
+import com.android.systemui.qs.panels.shared.model.QsGlass
+import com.android.systemui.qs.panels.shared.model.QsModules
+import com.android.systemui.qs.panels.shared.model.QsOffFill
+import com.android.systemui.qs.panels.shared.model.QsOnFill
+import com.android.systemui.qs.panels.shared.model.QsStyle
+import com.android.systemui.qs.panels.shared.model.QsTileDepth
 import com.android.systemui.qs.panels.ui.compose.BounceableInfo
 import com.android.systemui.qs.panels.ui.compose.Tooltip
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.ActiveIconCornerRadius
@@ -95,7 +119,7 @@ import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.TileHeight
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.longPressLabelMoreDetails
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults.longPressLabelSettings
-import com.android.systemui.qs.tiles.impl.ringer.QSTileRingerSlider
+import com.android.systemui.qs.panels.ui.compose.motion.LocalQsMotion
 import com.android.systemui.qs.panels.ui.viewmodel.AccessibilityUiState
 import com.android.systemui.qs.panels.ui.viewmodel.DetailsViewModel
 import com.android.systemui.qs.panels.ui.viewmodel.IconProvider
@@ -108,11 +132,8 @@ import com.android.systemui.qs.tileimpl.QSTileImpl
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.compose.borderOnFocus
 import com.android.systemui.res.R
+import com.android.systemui.rr.qsmotion.QsMotionTouch
 import kotlinx.coroutines.CoroutineScope
-import com.android.compose.theme.colorAttr
-import com.android.systemui.shade.ui.VibrantShadeHelper
-import com.android.systemui.shade.ui.isVibrantShadeEnabled
-import com.android.systemui.shade.ui.boost
 import platform.test.motion.compose.values.MotionTestValueKey
 import platform.test.motion.compose.values.motionTestValues
 
@@ -139,6 +160,8 @@ private val TileViewModel.traceName
  * @param detailsViewModel An optional [DetailsViewModel] used to handle navigation to a detailed
  *   view when a tile is clicked, if applicable.
  * @param enableRevealEffect If `true`, the tiles will animate using the reveal animation.
+ * @param rows How many grid rows the tile spans.
+ * @param height The tile's height when it spans more than one row.
  */
 @Composable
 fun ContentScope.Tile(
@@ -153,6 +176,8 @@ fun ContentScope.Tile(
     requestToggleTextFeedback: (TileSpec) -> Unit = {},
     detailsViewModel: DetailsViewModel?,
     enableRevealEffect: Boolean = false,
+    rows: Int = 1,
+    height: Dp? = null,
 ) {
     trace(tile.traceName) {
         val currentBounceableInfo by rememberUpdatedState(bounceableInfo)
@@ -174,22 +199,150 @@ fun ContentScope.Tile(
                 tile.state.collect { value = it.toIconProvider() }
             }
 
-        val colors = TileDefaults.getColorForState(uiState, iconOnly)
+        val tweaks = LocalQsTweaks.current
+        val tileTweak = tweaks.tiles[tile.spec.spec]
+        val body = QsModules[tile.spec.spec]?.body?.invoke(tweaks, iconOnly, isVisible)
+        val volume = body as? VolumeTileState
+        val paintState =
+            if (body != null) uiState.copy(visualState = STATE_INACTIVE)
+            else uiState
+        val shape = tileShapeStyle()
+        val paint = tilePaintStyle()
+        val glass = LocalQsGlass.current
+        val tune = LocalQsGlassTune.current
+        val look = tileLook(shape)
+        val active = paintState.visualState == STATE_ACTIVE
+        val ownColor = tileTweak?.color?.let { Color(it) }
+        val tone = ownColor ?: tweaks.accent?.let { Color(it) }
+        val layout = tileLayout(shape, tweaks.label, tileTweak?.hideLabel == true, iconOnly, rows)
+        val originChip =
+            shape == QsStyle.ORIGIN &&
+                iconOnly &&
+                body == null &&
+                tweaks.iconBacking == null &&
+                (layout == TileLayout.Under || layout == TileLayout.Icon)
+        val chipFills =
+            originChip ||
+                layout == TileLayout.Under &&
+                    (shape == QsStyle.CIRCLES ||
+                        shape == QsStyle.SHAPES ||
+                        shape == QsStyle.ORIGIN && iconOnly)
+        val chipShape =
+            tweaks.iconBacking.chipShape(uiState.label)
+                ?: CircleShape.takeIf {
+                    active &&
+                        !chipFills &&
+                        tweaks.iconBacking == null &&
+                        tweaks.onFill == QsOnFill.ICON
+                }
+        val colors =
+            TileDefaults.getColorForState(paintState, iconOnly, paint, tone)
+                .let { if (body != null) it.withLevelTrack(paint) else it }
+                .withFills(tweaks, paintState.visualState, tone, ownColor != null, chipFills)
+                .withBacking(tweaks.iconBacking, active, tone)
+                .let {
+                    if (active && paint == QsStyle.ORIGIN) it else it.glassy(glass, active, tune)
+                }
         val hapticsViewModel: TileHapticsViewModel =
             rememberViewModel(traceName = "TileHapticsViewModel") {
                 tileHapticsViewModelFactory.create(tile)
             }
 
-        if (tile.spec.spec == "sound" && !iconOnly) {
-            QSTileRingerSlider()
-            return@trace
-        }
-        
         // TODO(b/361789146): Draw the shapes instead of clipping
-        val tileShape by TileDefaults.animateTileShapeAsState(uiState)
-        val animatedColor by animateColorAsState(colors.background, label = "QSTileBackgroundColor")
+        val tileShape by TileDefaults.animateTileShapeAsState(paintState, look)
+        val decorShape = if (originChip) CircleShape else tileShape
+        val decorRadius = if (originChip) OriginChip / 2 else look.activeRadius
+        // A picked fill replaces the theme's outline and glow.
+        val repainted =
+            if (active) tweaks.onFill != null || ownColor != null else tweaks.offFill != null
+        val styleModifier =
+            when {
+                tweaks.glow != null ->
+                    Modifier.tweakGlow(active, decorRadius, tweaks.glow, tone)
+                repainted -> Modifier
+                paint == QsStyle.GLASS -> Modifier.glassGlow(active, decorRadius, tone)
+                paint == QsStyle.NEON -> Modifier.neonGlow(active, decorRadius, tone)
+                else -> Modifier
+            }.then(
+                when {
+                    tweaks.depth == QsTileDepth.FLAT -> Modifier
+                    tweaks.depth == QsTileDepth.RAISED -> Modifier.softRaise(active, decorShape)
+                    repainted -> Modifier
+                    paint == QsStyle.SOFT -> Modifier.softRaise(active, decorShape)
+                    else -> Modifier
+                }
+            )
+        val see = glassAlphas(glass, tune)?.first ?: 1f
+        val fillModifier =
+            when {
+                active && tweaks.onFill == QsOnFill.GRADIENT && !chipFills ->
+                    Modifier.remixFill(true, see, tone)
+                active && tweaks.onFill == QsOnFill.OUTLINE ->
+                    Modifier.styleOutline(true, decorShape, Color.Transparent, 1.5.dp, tone)
+                !active && tweaks.offFill == QsOffFill.OUTLINE ->
+                    Modifier.styleOutline(false, decorShape, Color.White.copy(alpha = .18f), 1.dp)
+                repainted -> Modifier
+                paint == QsStyle.REMIX -> Modifier.remixFill(active, see, tone)
+                // Liquid Glass draws its own rim.
+                paint == QsStyle.GLASS && glass != QsGlass.LIQUID ->
+                    Modifier.glassBorder(active, decorShape, tone)
+                paint == QsStyle.NEON ->
+                    Modifier.styleOutline(active, decorShape, Color.White.copy(alpha = .12f),
+                        if (active) 1.5.dp else 1.dp, tone)
+                paint == QsStyle.BLUEPRINT ->
+                    Modifier.styleOutline(active, decorShape, Color.White.copy(alpha = .18f), 1.dp,
+                        tone)
+                paint == QsStyle.SOFT && tweaks.depth != QsTileDepth.FLAT ->
+                    Modifier.softInset(active, decorShape)
+                else -> Modifier
+            }
+        val levelModifier =
+            if (volume != null) volumeLevelModifier(volume, tweaks, iconOnly, rows) else Modifier
+        // Dragging brightness pops the tile out over the faded shade, on the stock bar's backing.
+        val mirrored = volume?.mirrored == true
+        val animatedColor by
+            animateColorAsState(
+                if (mirrored) ContainerColors.defaultContainerColor else colors.background,
+                label = "QSTileBackgroundColor",
+            )
+        // Catalyxx glass: the tile's rim catches the light, and a finger lights it up
+        OwnGlassShown(GlassSettings.PLACE_SHADE, isVisible)
+        val glassTouch = rememberOwnGlassTouch()
+        val chipGlass =
+            Modifier.ownGlassTouchPool(GlassSettings.PLACE_SHADE, CircleShape, glassTouch)
+                .then(
+                    if (glass == QsGlass.LIQUID && tune.sheen) Modifier.liquidSheen(CircleShape)
+                    else Modifier
+                )
+                .ownGlassRim(GlassSettings.PLACE_SHADE, CircleShape, glassTouch)
         val isDualTarget = uiState.handlesToggleClick
+        // A tile that only shows its icon toggles on tap, whatever its size.
+        val tapToggles = iconOnly || layout == TileLayout.Icon
         val interactionSource = remember { MutableInteractionSource() }
+        // Bounce the tile's container if it is toggleable and is not a large
+        // dual target tile. These don't toggle on main click.
+        val bounceContainer = uiState.isToggleable && (tapToggles || !isDualTarget)
+        // Catalyxx glass: the tile squishes while it, or its toggle, is pressed. A tile that bounces
+        // its container shares the bounce's presses; the others get their own, so they still don't
+        // bounce.
+        val glassPress = remember { MutableInteractionSource() }
+        val pressSource =
+            if (bounceContainer && volume == null) interactionSource else glassPress
+        val motion = LocalQsMotion.current
+        val motionTouch = motion != null && motion.touch != QsMotionTouch.STOCK
+        val idleSource = remember { MutableInteractionSource() }
+        if (motion != null && motionTouch) {
+            LaunchedEffect(motion, pressSource, tile.spec) {
+                pressSource.interactions.collect { interaction ->
+                    when (interaction) {
+                        is PressInteraction.Press -> motion.press(tile.spec, true)
+                        is PressInteraction.Release,
+                        is PressInteraction.Cancel -> motion.press(tile.spec, false)
+                    }
+                }
+            }
+        }
+        val view = LocalView.current
 
         val surfaceRevealModifier: Modifier
         val contentRevealModifier: Modifier
@@ -197,7 +350,7 @@ fun ContentScope.Tile(
             val marginBottom =
                 with(LocalDensity.current) { QuickSettingsShade.Dimensions.VerticalPadding.toPx() }
 
-            val animatedCornerRadius by animateDpAsState(TileDefaults.tileRadius(uiState))
+            val animatedCornerRadius by animateDpAsState(TileDefaults.tileRadius(uiState, look))
 
             val inactiveCornerRadius = InactiveIconCornerRadius
             surfaceRevealModifier =
@@ -228,15 +381,31 @@ fun ContentScope.Tile(
             modifier = modifier,
             enabled = Flags.enableQsTileTooltips(),
         ) { modifier ->
+            val squishGaps =
+                with(LocalDensity.current) {
+                    ((height ?: look.height) - look.height * rows).roundToPx()
+                }
             TileExpandable(
                 expandable = expandable,
                 color = { animatedColor },
-                shape = tileShape,
+                // An Origin tile is a bare chip and label; rounding would shave the label
+                shape = if (originChip) RectangleShape else tileShape,
                 squishiness = squishiness,
+                squishGaps = { squishGaps },
                 hapticsViewModel = hapticsViewModel,
+                glassRim =
+                    if (originChip) {
+                        Modifier
+                    } else {
+                        (if (glass == QsGlass.LIQUID && tune.sheen) Modifier.liquidSheen(tileShape)
+                            else Modifier)
+                            .ownGlassRim(GlassSettings.PLACE_SHADE, tileShape, glassTouch)
+                    },
                 modifier =
                     modifier
+                        .then(if (mirrored) Modifier.drawInOverlay() else Modifier)
                         .then(surfaceRevealModifier)
+                        .then(if (originChip) Modifier else styleModifier)
                         .borderOnFocus(
                             color = MaterialTheme.colorScheme.secondary,
                             tileShape.topEnd,
@@ -249,12 +418,16 @@ fun ContentScope.Tile(
                             currentBounceableInfo.nextTile,
                             orientation = Orientation.Horizontal,
                             bounceEnd = currentBounceableInfo.bounceEnd,
-                            interactionSource = interactionSource,
+                            interactionSource = if (motionTouch) idleSource else interactionSource,
+                        )
+                        .ownGlassSquish(
+                            GlassSettings.PLACE_SHADE,
+                            if (motionTouch) idleSource else pressSource,
                         ),
             ) { expandable ->
                 // Use main click on long press for small, available dual target tiles.
                 // Open settings otherwise.
-                val useLongClickToSettings = !(iconOnly && isDualTarget && isClickable)
+                val useLongClickToSettings = !(tapToggles && isDualTarget && isClickable)
                 val longClick: (() -> Unit)? =
                     {
                             hapticsViewModel.setTileInteractionState(
@@ -274,15 +447,23 @@ fun ContentScope.Tile(
                         }
                         .takeIf { !useLongClickToSettings || uiState.handlesSettingsClick }
 
-                // Bounce the tile's container if it is toggleable and is not a large
-                // dual target tile. These don't toggle on main click.
-                val bounceContainer = uiState.isToggleable && (iconOnly || !isDualTarget)
                 TileContainer(
-                    interactionSource = interactionSource.takeIf { bounceContainer },
+                    interactionSource = pressSource.takeIf { volume == null },
                     onClick = onClick@{
+                            if (volume != null) {
+                                volume.onTap()
+                                hapticsViewModel.setTileInteractionState(
+                                    TileHapticsViewModel.TileInteractionState.CLICKED
+                                )
+                                return@onClick
+                            }
                             if (!isClickable) return@onClick
+                            // Catalyxx glass: Android buzzes for a toggle itself
+                            if (!bounceContainer) {
+                                OwnGlass.tapBuzz(view, GlassSettings.PLACE_SHADE)
+                            }
 
-                            if (iconOnly && isDualTarget) {
+                            if (tapToggles && isDualTarget) {
                                 tile.toggleClick()
                             } else {
                                 val hasDetails =
@@ -304,58 +485,189 @@ fun ContentScope.Tile(
                                 // Bounce the content of the tile if we're not animating the
                                 // container.
                                 if (!bounceContainer) {
-                                    currentBounceableInfo.bounceable.animateContentBounce(iconOnly)
+                                    currentBounceableInfo.bounceable.animateContentBounce(tapToggles)
                                 }
                             }
-                            if (uiState.isToggleable && iconOnly) {
+                            if (uiState.isToggleable && tapToggles) {
                                 // And show footer text feedback for icons
                                 requestToggleTextFeedback(tile.spec)
                             }
                         },
                     onLongClick = longClick,
                     accessibilityUiState = uiState.accessibilityUiState,
-                    iconOnly = iconOnly,
+                    iconOnly = tapToggles,
                     isDualTarget = isDualTarget,
-                    modifier = contentRevealModifier,
+                    height = height ?: look.height,
+                    // The light under a finger goes behind the icon and label
+                    modifier =
+                        (if (originChip) Modifier else fillModifier)
+                            .then(contentRevealModifier)
+                            .then(levelModifier)
+                            .thenIf(!originChip) {
+                                Modifier.ownGlassTouchPool(
+                                    GlassSettings.PLACE_SHADE,
+                                    tileShape,
+                                    glassTouch,
+                                )
+                            },
                 ) {
-                    val iconProvider: Context.() -> Icon = { getTileIcon(icon = icon) }
-                    if (iconOnly) {
-                        SmallTileContent(
-                            iconProvider = iconProvider,
-                            color = colors.icon,
-                            modifier =
-                                Modifier.align(Alignment.Center).bounceScale {
-                                    currentBounceableInfo.bounceable.iconBounceScale
-                                },
-                        )
-                    } else {
-                        val iconShape by TileDefaults.animateIconShapeAsState(uiState)
-                        val secondaryClick: (() -> Unit)? =
-                            {
-                                    hapticsViewModel.setTileInteractionState(
-                                        TileHapticsViewModel.TileInteractionState.CLICKED
+                    val iconProvider: Context.() -> Icon = {
+                        tileTweak?.icon?.let { name ->
+                            QsTileIcons[name]?.let { Icon.Resource(it, null) }
+                        } ?: getTileIcon(icon = icon)
+                    }
+                    val iconBounce =
+                        Modifier.bounceScale { currentBounceableInfo.bounceable.iconBounceScale }
+                    val label = if (look.caps) uiState.label.uppercase() else uiState.label
+                    val secondaryLabel =
+                        when {
+                            !tweaks.secondLine -> ""
+                            look.caps -> uiState.secondaryLabel.uppercase()
+                            else -> uiState.secondaryLabel
+                        }
+                    val secondaryClick: (() -> Unit)? =
+                        {
+                                hapticsViewModel.setTileInteractionState(
+                                    TileHapticsViewModel.TileInteractionState.CLICKED
+                                )
+                                tile.toggleClick()
+                            }
+                            .takeIf { isDualTarget && !tapToggles }
+                    if (body != null) {
+                        with(body) { Content(colors, look, paint, iconOnly, rows, longClick) }
+                    } else when (layout) {
+                        TileLayout.Under ->
+                            when {
+                                chipShape != null ->
+                                    BackedUnderTileContent(
+                                        label = label,
+                                        iconProvider = iconProvider,
+                                        colors = colors,
+                                        shape = chipShape,
+                                        iconSize = look.smallIconSize,
+                                        iconModifier = iconBounce,
                                     )
-                                    tile.toggleClick()
-                                }
-                                .takeIf { isDualTarget }
-                        LargeTileContent(
-                            label = uiState.label,
-                            secondaryLabel = uiState.secondaryLabel,
-                            iconProvider = iconProvider,
-                            sideDrawable = uiState.sideDrawable,
-                            colors = colors,
-                            iconShape = iconShape,
-                            toggleClick = secondaryClick,
-                            onLongClick = longClick,
-                            accessibilityUiState = uiState.accessibilityUiState,
-                            squishiness = squishiness,
-                            isVisible = isVisible,
-                            textScale = { currentBounceableInfo.bounceable.textBounceScale },
-                            modifier =
-                                Modifier.largeTilePadding(
-                                    isDualTarget = uiState.handlesSettingsClick
-                                ),
-                        )
+                                shape == QsStyle.SHAPES && tweaks.iconBacking == null ->
+                                    ShapeTileContent(
+                                        label = label,
+                                        iconProvider = iconProvider,
+                                        colors = colors,
+                                        active = active,
+                                        iconSize = look.smallIconSize,
+                                        iconModifier = iconBounce,
+                                    )
+                                shape == QsStyle.CIRCLES && tweaks.iconBacking == null ->
+                                    CircleTileContent(
+                                        label = label,
+                                        iconProvider = iconProvider,
+                                        colors = colors,
+                                        iconSize = look.smallIconSize,
+                                        iconModifier = iconBounce,
+                                    )
+                                originChip ->
+                                    OriginTileContent(
+                                        label = label,
+                                        iconProvider = iconProvider,
+                                        colors = colors,
+                                        iconSize = look.smallIconSize,
+                                        room = height ?: look.height,
+                                        glass = chipGlass.then(fillModifier),
+                                        iconModifier = iconBounce,
+                                        decor = styleModifier,
+                                    )
+                                else ->
+                                    ClassicTileContent(
+                                        label = label,
+                                        iconProvider = iconProvider,
+                                        colors = colors,
+                                        iconSize = look.smallIconSize,
+                                        iconModifier = iconBounce,
+                                    )
+                            }
+                        TileLayout.Stack ->
+                            CardTileContent(
+                                label = label,
+                                secondaryLabel = secondaryLabel,
+                                iconProvider = iconProvider,
+                                colors = colors,
+                                look = look,
+                                iconModifier = iconBounce,
+                                chipShape = chipShape ?: CircleShape,
+                                toggleClick = secondaryClick,
+                                onLongClick = longClick,
+                            )
+                        TileLayout.Duo ->
+                            DuoTileContent(
+                                label = label,
+                                secondaryLabel = secondaryLabel,
+                                iconProvider = iconProvider,
+                                colors = colors,
+                                look = look,
+                                accessibilityUiState = uiState.accessibilityUiState,
+                                toggleClick = secondaryClick,
+                                onLongClick = longClick,
+                                iconModifier = iconBounce,
+                            )
+                        TileLayout.Icon ->
+                            if (chipShape != null) {
+                                BackedIcon(
+                                    iconProvider = iconProvider,
+                                    colors = colors,
+                                    shape = chipShape,
+                                    chipSize = minOf(look.smallIconSize + 22.dp, look.height - 8.dp),
+                                    iconSize = look.smallIconSize,
+                                    modifier = Modifier.align(Alignment.Center).then(iconBounce),
+                                )
+                            } else if (originChip) {
+                                OriginTileContent(
+                                    label = null,
+                                    iconProvider = iconProvider,
+                                    colors = colors,
+                                    iconSize = look.smallIconSize,
+                                    room = height ?: look.height,
+                                    glass = chipGlass.then(fillModifier),
+                                    iconModifier = iconBounce,
+                                    decor = styleModifier,
+                                )
+                            } else {
+                                SmallTileContent(
+                                    iconProvider = iconProvider,
+                                    color = colors.icon,
+                                    size = { look.smallIconSize },
+                                    modifier = Modifier.align(Alignment.Center).then(iconBounce),
+                                )
+                            }
+                        TileLayout.Row -> {
+                            val stockIconShape by TileDefaults.animateIconShapeAsState(uiState)
+                            val iconShape =
+                                if (shape == QsStyle.STOCK) stockIconShape else CircleShape
+                            LargeTileContent(
+                                label = label,
+                                secondaryLabel = secondaryLabel,
+                                iconProvider = iconProvider,
+                                sideDrawable = uiState.sideDrawable,
+                                colors = colors,
+                                iconShape = iconShape,
+                                iconClip = chipShape ?: iconShape,
+                                alwaysBacked = chipShape != null || shape == QsStyle.ORIGIN,
+                                toggleClick = secondaryClick,
+                                toggleInteractionSource = glassPress,
+                                onLongClick = longClick,
+                                accessibilityUiState = uiState.accessibilityUiState,
+                                squishiness = squishiness,
+                                isVisible = isVisible,
+                                textScale = { currentBounceableInfo.bounceable.textBounceScale },
+                                toggleSize = look.toggleSize,
+                                iconSize = look.largeIconSize,
+                                labelStyle = look.labelStyle,
+                                secondaryLabelStyle = look.secondaryLabelStyle,
+                                showChevron = shape == QsStyle.CIRCLES && isDualTarget,
+                                modifier =
+                                    Modifier.largeTilePadding(
+                                        isDualTarget = uiState.handlesSettingsClick
+                                    ),
+                            )
+                        }
                     }
                 }
             }
@@ -371,6 +683,8 @@ private fun TileExpandable(
     squishiness: () -> Float,
     hapticsViewModel: TileHapticsViewModel?,
     modifier: Modifier = Modifier,
+    glassRim: Modifier = Modifier,
+    squishGaps: () -> Int = { 0 },
     content: @Composable (Expandable) -> Unit,
 ) {
     Expandable(
@@ -380,7 +694,8 @@ private fun TileExpandable(
             modifier
                 .clip(shape)
                 .motionTestValues { squishiness() exportAs TileMotionTestKeys.Squishness }
-                .verticalSquish(squishiness),
+                .verticalSquish(squishGaps, squishiness)
+                .then(glassRim),
         useModifierBasedImplementation = true,
     ) {
         content(hapticsViewModel?.createStateAwareExpandable(it) ?: it)
@@ -396,12 +711,13 @@ fun TileContainer(
     isDualTarget: Boolean,
     interactionSource: MutableInteractionSource?,
     modifier: Modifier = Modifier,
+    height: Dp = TileHeight,
     content: @Composable BoxScope.() -> Unit,
 ) {
     Box(
         modifier =
             modifier
-                .height(TileHeight)
+                .height(height)
                 .fillMaxWidth()
                 .tileCombinedClickable(
                     onClick = onClick ?: {},
@@ -468,7 +784,7 @@ fun LargeStaticTile(
     }
 }
 
-private fun Context.getTileIcon(icon: IconProvider): Icon {
+internal fun Context.getTileIcon(icon: IconProvider): Icon {
     return icon.icon?.let {
         if (it is QSTileImpl.ResourceIcon) {
             Icon.Resource(it.resId, null)
@@ -527,6 +843,32 @@ data class TileColors(
     val icon: Color,
 )
 
+internal interface QsModuleBody {
+    @Composable
+    fun BoxScope.Content(
+        colors: TileColors,
+        look: TileLook,
+        paint: QsStyle,
+        iconOnly: Boolean,
+        rows: Int,
+        onLongClick: (() -> Unit)?,
+    )
+}
+
+@Composable
+@ReadOnlyComposable
+internal fun chipColors(uiState: TileUiState, tone: Color?, ownColor: Boolean): TileColors {
+    val tweaks = LocalQsTweaks.current
+    val paint = tilePaintStyle()
+    val active = uiState.visualState == STATE_ACTIVE
+    val colors =
+        TileDefaults.getColorForState(uiState, true, paint, tone)
+            .withFills(tweaks, uiState.visualState, tone, ownColor, true)
+            .withBacking(tweaks.iconBacking, active, tone)
+    return if (active && paint == QsStyle.ORIGIN) colors
+    else colors.glassy(LocalQsGlass.current, active, LocalQsGlassTune.current)
+}
+
 @VisibleForTesting
 object TileMotionTestKeys {
     val Squishness = MotionTestValueKey<Float>("tile_squishiness")
@@ -535,37 +877,27 @@ object TileMotionTestKeys {
 private object TileDefaults {
     /** An active tile uses the active color as background */
     @Composable
-    fun activeTileColors(vibrant: Boolean = false): TileColors {
-        val activeColor = if (vibrant) {
-            colorAttr(com.android.internal.R.attr.colorAccent).boost()
-        } else {
-            MaterialTheme.colorScheme.primary
-        }
-        return TileColors(
-            background = activeColor,
-            iconBackground = activeColor,
+    @ReadOnlyComposable
+    fun activeTileColors(): TileColors =
+        TileColors(
+            background = MaterialTheme.colorScheme.primary,
+            iconBackground = MaterialTheme.colorScheme.primary,
             label = MaterialTheme.colorScheme.onPrimary,
             secondaryLabel = MaterialTheme.colorScheme.onPrimary,
             icon = MaterialTheme.colorScheme.onPrimary,
         )
-    }
 
     /** An active tile with dual target only show the active color on the icon */
     @Composable
-    fun activeDualTargetTileColors(vibrant: Boolean = false): TileColors {
-        val iconBackgroundColor = if (vibrant) {
-            colorAttr(com.android.internal.R.attr.colorAccent).boost()
-        } else {
-            MaterialTheme.colorScheme.primary
-        }
-        return TileColors(
+    @ReadOnlyComposable
+    fun activeDualTargetTileColors(): TileColors =
+        TileColors(
             background = LocalAndroidColorScheme.current.surfaceEffect1,
-            iconBackground = iconBackgroundColor,
+            iconBackground = MaterialTheme.colorScheme.primary,
             label = MaterialTheme.colorScheme.onSurface,
             secondaryLabel = MaterialTheme.colorScheme.onSurface,
             icon = MaterialTheme.colorScheme.onPrimary,
         )
-    }
 
     @Composable
     @ReadOnlyComposable
@@ -604,14 +936,22 @@ private object TileDefaults {
     }
 
     @Composable
-    fun getColorForState(uiState: TileUiState, iconOnly: Boolean): TileColors {
-        val useVibrantColors = isVibrantShadeEnabled()
+    @ReadOnlyComposable
+    fun getColorForState(
+        uiState: TileUiState,
+        iconOnly: Boolean,
+        style: QsStyle = QsStyle.STOCK,
+        tone: Color? = null,
+    ): TileColors {
+        styledTileColors(style, uiState.visualState, iconOnly, tone)?.let {
+            return it
+        }
         return when (uiState.visualState) {
             STATE_ACTIVE -> {
                 if (uiState.handlesToggleClick && !iconOnly) {
-                    activeDualTargetTileColors(useVibrantColors)
+                    activeDualTargetTileColors()
                 } else {
-                    activeTileColors(useVibrantColors)
+                    activeTileColors()
                 }
             }
 
@@ -637,11 +977,11 @@ private object TileDefaults {
     }
 
     @Composable
-    fun tileRadius(uiState: TileUiState): Dp {
+    fun tileRadius(uiState: TileUiState, look: TileLook? = null): Dp {
         return when (uiState.visualState) {
-            STATE_ACTIVE -> ActiveTileCornerRadius
-            STATE_INACTIVE -> InactiveTileCornerRadius
-            else -> InactiveTileCornerRadius
+            STATE_ACTIVE -> look?.activeRadius ?: ActiveTileCornerRadius
+            STATE_INACTIVE -> look?.inactiveRadius ?: InactiveTileCornerRadius
+            else -> look?.inactiveRadius ?: InactiveTileCornerRadius
         }
     }
 
@@ -654,8 +994,14 @@ private object TileDefaults {
     }
 
     @Composable
-    fun animateTileShapeAsState(uiState: TileUiState): State<RoundedCornerShape> {
-        return animateShapeAsState(targetValue = tileRadius(uiState), label = "QSTileCornerRadius")
+    fun animateTileShapeAsState(
+        uiState: TileUiState,
+        look: TileLook? = null,
+    ): State<RoundedCornerShape> {
+        return animateShapeAsState(
+            targetValue = tileRadius(uiState, look),
+            label = "QSTileCornerRadius",
+        )
     }
 
     @Composable
@@ -680,7 +1026,7 @@ private object TileDefaults {
  */
 @Composable
 @ReadOnlyComposable
-private fun resources(): Resources {
+internal fun resources(): Resources {
     LocalConfiguration.current
     return LocalResources.current
 }

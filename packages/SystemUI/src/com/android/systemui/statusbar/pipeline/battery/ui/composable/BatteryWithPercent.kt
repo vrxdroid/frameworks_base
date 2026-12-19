@@ -24,22 +24,31 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onLayoutRectChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.android.systemui.statusbar.phone.domain.interactor.IsAreaDark
 import com.android.systemui.statusbar.pipeline.battery.data.repository.BatteryRepository
 import com.android.systemui.statusbar.pipeline.battery.shared.ui.BatteryColors
 import com.android.systemui.statusbar.pipeline.battery.ui.viewmodel.BatteryViewModel
+import com.android.systemui.statusbar.pipeline.shared.ui.view.StatusBarIconColor
+import com.android.systemui.statusbar.pipeline.shared.ui.view.StatusBarIconSize
 
 @Composable
 fun BatteryWithPercent(
@@ -48,15 +57,21 @@ fun BatteryWithPercent(
     modifier: Modifier = Modifier,
     showPercent: Boolean = true,
     showEstimate: Boolean = false,
+    place: Int = 0,
 ) {
+    val scale = StatusBarIconSize.rememberScale(StatusBarIconSize.BATTERY)
+    val iconColors by StatusBarIconColor.colors.collectAsState()
+
     val batteryHeight =
         with(LocalDensity.current) {
             BatteryViewModel.getStatusBarBatteryHeight(LocalContext.current).toDp()
-        }
+        } * scale
 
     val textStyle =
         with(LocalDensity.current) {
-            BatteryViewModel.getStatusBarBatteryTextStyle(LocalContext.current).copy(
+            val style = BatteryViewModel.getStatusBarBatteryTextStyle(LocalContext.current)
+            style.copy(
+                fontSize = style.fontSize * scale,
                 platformStyle = PlatformTextStyle(
                     includeFontPadding = false
                 ),
@@ -70,11 +85,10 @@ fun BatteryWithPercent(
     var bounds by remember { mutableStateOf(Rect()) }
 
     val colorProducer = {
-        if (isDarkProvider().isDarkTheme(bounds)) {
-            BatteryColors.DarkTheme.Default.fill
-        } else {
-            BatteryColors.LightTheme.Default.fill
-        }
+        val dark = isDarkProvider().isDarkTheme(bounds)
+        val stock =
+            if (dark) BatteryColors.DarkTheme.Default.fill else BatteryColors.LightTheme.Default.fill
+        Color(iconColors.color(StatusBarIconColor.BATTERY or place, dark, stock.toArgb()))
     }
 
     Row(
@@ -83,26 +97,62 @@ fun BatteryWithPercent(
                 bounds =
                     with(relativeLayoutBounds.boundsInScreen) { Rect(left, top, right, bottom) }
             },
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp * scale),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (viewModel.batteryIconStyle != BatteryRepository.ICON_STYLE_TEXT) {
+        val bigPercent = viewModel.batteryIconStyle == BatteryRepository.ICON_STYLE_BIG_PERCENT
+        if (viewModel.batteryIconStyle != BatteryRepository.ICON_STYLE_TEXT && !bigPercent) {
             UnifiedBattery(
                 viewModel = viewModel,
                 isDarkProvider = isDarkProvider,
-                modifier = Modifier.height(batteryHeight).wrapContentWidth(),
+                place = place,
+                modifier =
+                    Modifier.height(
+                            if (isCircleBatteryStyle(viewModel.batteryIconStyle)) {
+                                batteryHeight * CIRCLE_BATTERY_SCALE
+                            } else {
+                                batteryHeight
+                            }
+                        )
+                        .wrapContentWidth(),
             )
         }
 
         if (showPercent) {
             viewModel.batteryPercent?.let {
-                BasicText(
-                    text = it,
-                    color = colorProducer,
-                    style = textStyle,
-                    maxLines = 1,
-                    modifier = Modifier.align(Alignment.CenterVertically)
-                )
+                if (bigPercent) {
+                    // RR: the number bold and larger, the percent sign small.
+                    val big = textStyle.fontSize * 1.25f
+                    val small = textStyle.fontSize * 0.7f
+                    BasicText(
+                        text =
+                            buildAnnotatedString {
+                                for (c in it) {
+                                    withStyle(
+                                        if (c.isDigit()) {
+                                            SpanStyle(fontSize = big, fontWeight = FontWeight.Bold)
+                                        } else {
+                                            SpanStyle(fontSize = small)
+                                        }
+                                    ) {
+                                        append(c)
+                                    }
+                                }
+                            },
+                        color = colorProducer,
+                        style = textStyle,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.CenterVertically),
+                    )
+                } else {
+                    BasicText(
+                        text = it,
+                        color = colorProducer,
+                        style = textStyle,
+                        maxLines = 1,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                }
             }
         }
 

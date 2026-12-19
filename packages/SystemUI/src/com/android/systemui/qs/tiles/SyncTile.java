@@ -94,8 +94,7 @@ public class SyncTile extends QSTileImpl<BooleanState> {
         state.value = ContentResolver.getMasterSyncAutomatically();
         state.label = mContext.getString(R.string.quick_settings_sync_label);
         if (mIcon == null) {
-            mIcon = maybeLoadResourceIcon(
-                    R.drawable.ic_qs_sync);
+            mIcon = maybeLoadResourceIcon(R.drawable.ic_qs_sync);
         }
         state.icon = mIcon;
         if (state.value) {

@@ -22,17 +22,21 @@ import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 
 fun TransitionBuilder.quickQuickSettingsToQuickSettings(
     animateTilesExpansion: () -> Boolean = { true },
-    animateBrightnessSlider: () -> Boolean = { true },
+    customMotion: () -> Boolean = { false },
 ) {
 
-    fractionRange(start = 0.43f) { fade(Elements.QuickSettingsContent) }
+    if (customMotion()) {
+        fractionRange(end = 0.2f) { fade(Elements.QuickSettingsContent) }
+    } else {
+        fractionRange(start = 0.43f) { fade(Elements.QuickSettingsContent) }
+    }
 
     fractionRange(start = 0.9f) { fade(Elements.FooterActions) }
 
     anchoredTranslate(Elements.QuickSettingsContent, Elements.GridAnchor)
 
     sharedElement(Elements.TileElementMatcher, enabled = animateTilesExpansion())
-    sharedElement(Elements.BrightnessSlider, enabled = animateBrightnessSlider())
+    sharedElement(Elements.BrightnessSlider)
 
     // This will animate between 0f (QQS) and 0.5, fading in the QQS tiles when coming back
     // from non first page QS. The QS content ends fading out at 0.43f, so there's a brief

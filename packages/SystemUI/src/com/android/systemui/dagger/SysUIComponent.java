@@ -29,14 +29,14 @@ import com.android.systemui.dagger.qualifiers.Background;
 import com.android.systemui.dagger.qualifiers.Main;
 import com.android.systemui.dagger.qualifiers.PerUser;
 import com.android.systemui.dump.DumpManager;
+import com.android.systemui.charging.ChargingAnimationViewController;
+import com.android.systemui.edgelight.EdgeLightViewController;
 import com.android.systemui.keyguard.KeyguardSliceProvider;
-import com.android.systemui.media.MediaViewController;
+import com.android.systemui.minmode.MinModeProvider;
 import com.android.systemui.people.PeopleProvider;
 import com.android.systemui.settings.MultiUserUtilsModule;
-import com.android.systemui.pulse.PulseViewController;
 import com.android.systemui.startable.Dependencies;
 import com.android.systemui.statusbar.NotificationInsetsModule;
-import com.android.systemui.statusbar.NTForbiddenSwipeDownQSController;
 import com.android.systemui.statusbar.QsFrameTranslateModule;
 import com.android.systemui.statusbar.phone.ConfigurationForwarder;
 import com.android.systemui.statusbar.policy.ConfigurationController;
@@ -44,7 +44,6 @@ import com.android.systemui.util.StartBinderLoggerModule;
 import com.android.systemui.wallpapers.dagger.WallpaperModule;
 import com.android.wm.shell.appzoomout.AppZoomOut;
 import com.android.wm.shell.back.BackAnimation;
-import com.android.wm.shell.bubbles.BubbleController;
 import com.android.wm.shell.bubbles.Bubbles;
 import com.android.wm.shell.desktopmode.api.DesktopMode;
 import com.android.wm.shell.displayareahelper.DisplayAreaHelper;
@@ -113,9 +112,6 @@ public interface SysUIComponent {
 
         @BindsInstance
         Builder setBubbles(Optional<Bubbles> b);
-
-        @BindsInstance
-        Builder setBubbleController(Optional<BubbleController> b);
 
         @BindsInstance
         Builder setTaskViewFactory(Optional<TaskViewFactory> t);
@@ -244,12 +240,14 @@ public interface SysUIComponent {
      */
     void inject(PeopleProvider peopleProvider);
 
-    @SysUISingleton
-    NTForbiddenSwipeDownQSController forbiddenSwipeDownQSController();
+    /**
+     * Member injection into the supplied argument.
+     */
+    void inject(MinModeProvider minModeProvider);
 
     @SysUISingleton
-    MediaViewController mediaViewController();
+    EdgeLightViewController edgeLightViewController();
 
     @SysUISingleton
-    PulseViewController pulseViewController();
+    ChargingAnimationViewController chargingAnimationViewController();
 }

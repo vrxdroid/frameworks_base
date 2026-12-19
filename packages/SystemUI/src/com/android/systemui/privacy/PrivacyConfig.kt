@@ -17,7 +17,6 @@
 package com.android.systemui.privacy
 
 import android.database.ContentObserver
-import android.location.flags.Flags.locationIndicatorsEnabled
 import android.location.flags.Flags.locationIndicatorsOutline
 import android.os.Handler
 import android.os.UserHandle
@@ -53,21 +52,21 @@ constructor(
         const val TAG = "PrivacyConfig"
 
         fun getPrivacyColor(locationOnly: Boolean): Int {
-            if (locationIndicatorsEnabled() && locationOnly) {
+            if (locationOnly) {
                 return R.color.privacy_chip_location_only_background
             }
             return R.color.privacy_chip_background
         }
 
         fun getPrivacyOutlineColor(locationOnly: Boolean): Int {
-            if (locationIndicatorsEnabled() && locationIndicatorsOutline() && locationOnly) {
+            if (locationIndicatorsOutline() && locationOnly) {
                 return R.color.privacy_chip_location_only_outline
             }
             return R.color.transparent
         }
 
         fun getPrivacyOutlineStroke(locationOnly: Boolean): Int {
-            if (locationIndicatorsEnabled() && locationIndicatorsOutline() && locationOnly) {
+            if (locationIndicatorsOutline() && locationOnly) {
                 return 1
             }
             return 0

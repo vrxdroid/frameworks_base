@@ -78,6 +78,7 @@ import android.view.KeyCharacterMap;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.Surface;
+import android.view.ViewConfiguration;
 import android.view.accessibility.AccessibilityManager;
 import android.view.inputmethod.InputMethodManager;
 
@@ -110,6 +111,7 @@ import com.android.systemui.navigationbar.views.NavigationBarView;
 import com.android.systemui.navigationbar.views.buttons.KeyButtonView;
 import com.android.systemui.process.ProcessWrapper;
 import com.android.systemui.recents.ScreenPinningRequest;
+import com.android.systemui.rr.workbench.screen.WorkbenchController;
 import com.android.systemui.scene.domain.interactor.SceneInteractor;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
 import com.android.systemui.settings.DisplayTracker;
@@ -199,6 +201,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
 
     private final DesktopState mDesktopState;
     private final ShadeModeInteractor mShadeModeInteractor;
+    private final WorkbenchController mWorkbenchController;
 
     private ILauncherProxy mLauncherProxy;
     private int mConnectionBackoffAttempts;
@@ -337,6 +340,27 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         }
 
         @Override
+        public void onLongSwipeKeyEvent(int keycode, int displayId) {
+            verifyCallerAndClearCallingIdentityPostMain("onLongSwipeKeyEvent", () -> {
+                sendEvent(KeyEvent.ACTION_DOWN, keycode, displayId, 0, KeyEvent.FLAG_LONG_SWIPE);
+                sendEvent(KeyEvent.ACTION_UP, keycode, displayId, 0, KeyEvent.FLAG_LONG_SWIPE);
+            });
+        }
+
+        @Override
+        public void onLongPressKeyEvent(int keycode, int displayId) throws RemoteException {
+            verifyCallerAndClearCallingIdentityPostMain("onLongPressKeyEvent", () -> {
+                sendEvent(KeyEvent.ACTION_DOWN, keycode, displayId, 0, 0);
+                mHandler.postDelayed(() -> {
+                    sendEvent(KeyEvent.ACTION_DOWN, keycode, displayId, 1,
+                            KeyEvent.FLAG_LONG_PRESS);
+                    sendEvent(KeyEvent.ACTION_UP, keycode, displayId, 0,
+                            KeyEvent.FLAG_CANCELED);
+                }, ViewConfiguration.getLongPressTimeout());
+            });
+        }
+
+        @Override
         public void onImeSwitcherPressed() {
             // TODO(b/204901476) We're intentionally using the default display for now since
             // Launcher/Taskbar isn't display aware.
@@ -388,15 +412,19 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                     onRecentsButtonPositionChanged(position));
         }
 
-        private boolean sendEvent(int action, int code, int displayId) {
+        private boolean sendEvent(int action, int code, int displayId, int repeat, int flags) {
             long when = SystemClock.uptimeMillis();
-            final KeyEvent ev = new KeyEvent(when, when, action, code, 0 /* repeat */,
+            final KeyEvent ev = new KeyEvent(when, when, action, code, repeat,
                     0 /* metaState */, KeyCharacterMap.VIRTUAL_KEYBOARD, 0 /* scancode */,
-                    KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY,
+                    flags | KeyEvent.FLAG_FROM_SYSTEM | KeyEvent.FLAG_VIRTUAL_HARD_KEY,
                     InputDevice.SOURCE_KEYBOARD);
             ev.setDisplayId(displayId);
             return InputManagerGlobal.getInstance()
                     .injectInputEvent(ev, InputManager.INJECT_INPUT_EVENT_MODE_ASYNC);
+        }
+
+        private boolean sendEvent(int action, int code, int displayId) {
+            return sendEvent(action, code, displayId, 0, 0);
         }
 
         @Override
@@ -411,8 +439,9 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
 
         @Override
         public void onOverviewShown(int displayId) {
-            if (!betterDeskDeactivationInRecentsTransition()) return;
             verifyCallerAndClearCallingIdentityPostMain("onOverviewShown", () -> {
+                notifyOverviewVisibilityChanged(displayId, true /* visible */);
+                if (!betterDeskDeactivationInRecentsTransition()) return;
                 for (int i = mConnectionCallbacks.size() - 1; i >= 0; --i) {
                     mConnectionCallbacks.get(i).onOverviewShown();
                 }
@@ -422,8 +451,9 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
 
         @Override
         public void onOverviewHidden(int displayId) {
-            if (!betterDeskDeactivationInRecentsTransition()) return;
             verifyCallerAndClearCallingIdentityPostMain("onOverviewHidden", () -> {
+                notifyOverviewVisibilityChanged(displayId, false /* visible */);
+                if (!betterDeskDeactivationInRecentsTransition()) return;
                 mShellInterface.onOverviewHidden(displayId);
             });
         }
@@ -508,6 +538,22 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
             });
         }
 
+        @Override
+        public void showCustomRecents() {
+            verifyCallerAndClearCallingIdentityPostMain("showCustomRecents", () ->
+                    mCommandQueue.showRecentApps(false /* triggeredFromAltTab */));
+        }
+
+        public void openWorkbench(int taskId) {
+            verifyCallerAndClearCallingIdentityPostMain("openWorkbench", () -> {
+                String reason = mWorkbenchController.openTask(
+                        WorkbenchController.DEFAULT_APPS, taskId);
+                if (reason != null) {
+                    Log.w(TAG_OPS, "Unable to open the workbench: " + reason);
+                }
+            });
+        }
+
         private boolean verifyCaller(String reason) {
             final int callerId = Binder.getCallingUserHandle().getIdentifier();
             if (callerId != mCurrentBoundedUserId || mLauncherProxy == null) {
@@ -535,6 +581,13 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
                 runnable.run();
                 return null;
             });
+        }
+
+        private void notifyOverviewVisibilityChanged(int displayId, boolean visible) {
+            if (displayId != Display.DEFAULT_DISPLAY) return;
+            for (int i = mConnectionCallbacks.size() - 1; i >= 0; --i) {
+                mConnectionCallbacks.get(i).onOverviewVisibilityChanged(visible);
+            }
         }
 
         private void verifyCallerAndClearCallingIdentityPostMain(String reason, Runnable runnable) {
@@ -765,7 +818,8 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
             DisplayRepository displayRepository,
             DesktopState desktopState,
             HeadlessSystemUserMode headlessSystemUserMode,
-            ShadeModeInteractor shadeModeInteractor
+            ShadeModeInteractor shadeModeInteractor,
+            WorkbenchController workbenchController
     ) {
         mHeadlessSystemUserMode = headlessSystemUserMode;
         // b/241601880: This component should only be running for primary users or
@@ -795,8 +849,8 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         mShadeExpansionTargetDisplayInteractor = shadeExpansionTargetDisplayInteractor;
         mUserTracker = userTracker;
         mConnectionBackoffAttempts = 0;
-        mRecentsComponentName = ComponentName.unflattenFromString(context.getString(
-                com.android.internal.R.string.config_recentsComponentName));
+        mRecentsComponentName = ComponentName.unflattenFromString(
+                com.android.internal.util.rr.Utils.getRecentsComponent(context.getResources()));
         mQuickStepIntent = new Intent(ACTION_QUICKSTEP)
                 .setPackage(mRecentsComponentName.getPackageName());
         mPerDisplaySysUiStateRepository = perDisplaySysUiStateRepository;
@@ -810,6 +864,7 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         mBackAnimation = backAnimation.orElse(null);
         mDesktopState = desktopState;
         mShadeModeInteractor = shadeModeInteractor;
+        mWorkbenchController = workbenchController;
 
         if (!KeyguardWmStateRefactor.isEnabled()) {
             mSysuiUnlockAnimationController = sysuiUnlockAnimationController;
@@ -1384,6 +1439,8 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         default void onConnectionChanged(boolean isConnected) {}
         default void onPrioritizedRotation(@Surface.Rotation int rotation) {}
         default void onOverviewShown() {}
+        /** Overview visibility on the default display, reported regardless of desk flags. */
+        default void onOverviewVisibilityChanged(boolean visible) {}
         /** Notify the recents app (overview) is started by 3-button navigation. */
         default void onToggleRecentApps() {}
         default void onHomeRotationEnabled(boolean enabled) {}

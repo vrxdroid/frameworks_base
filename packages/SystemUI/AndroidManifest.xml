@@ -40,7 +40,6 @@
     <uses-permission android:name="android.permission.WRITE_SETTINGS" />
     <uses-permission android:name="android.permission.READ_DEVICE_CONFIG" />
 
-    <uses-permission android:name="android.permission.MANAGE_TRACKER_SHIELD" />
     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
     <uses-permission android:name="android.permission.STATUS_BAR" />
     <uses-permission android:name="android.permission.EXPAND_STATUS_BAR" />
@@ -69,7 +68,6 @@
     <uses-permission android:name="android.permission.BLUETOOTH_PRIVILEGED" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
-    <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PRIVILEGED_PHONE_STATE" />
     <uses-permission android:name="android.permission.READ_PRECISE_PHONE_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
@@ -100,10 +98,19 @@
     <uses-permission android:name="android.permission.OBSERVE_SENSOR_PRIVACY" />
     <uses-permission android:name="android.permission.ACCESS_AMBIENT_CONTEXT_EVENT" />
 
+    <!-- Ambient indication (Now Playing). Privileged apps keep this through
+         the allowlist. A real Pixel grants it to Play-installed ASI in
+         PermissionManagerService, because that copy is not privileged. -->
+    <permission
+        android:name="com.google.android.ambientindication.permission.AMBIENT_INDICATION"
+        android:protectionLevel="signature|privileged" />
+    <uses-permission android:name="com.google.android.ambientindication.permission.AMBIENT_INDICATION" />
+
     <!-- ActivityManager -->
     <uses-permission android:name="android.permission.REAL_GET_TASKS" />
     <uses-permission android:name="android.permission.GET_DETAILED_TASKS" />
     <uses-permission android:name="android.permission.REORDER_TASKS" />
+    <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES" />
     <uses-permission android:name="android.permission.REMOVE_TASKS" />
     <uses-permission android:name="android.permission.STOP_APP_SWITCHES" />
     <uses-permission android:name="android.permission.SET_SCREEN_COMPATIBILITY" />
@@ -175,7 +182,6 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.WARM_UP_CAMERA" />
     <uses-permission android:name="android.permission.CAMERA_OPEN_CLOSE_LISTENER" />
-    <uses-permission android:name="android.permission.BROADCAST_STICKY" />
 
     <!-- Screen Capturing -->
     <uses-permission android:name="android.permission.MANAGE_MEDIA_PROJECTION" />
@@ -215,9 +221,6 @@
     <permission android:name="android.permission.CUSTOMIZE_SYSTEM_UI"
         android:protectionLevel="signature|privileged" />
 
-    <permission android:name="com.android.systemui.permission.SCREEN_RECORDING"
-            android:protectionLevel="signature" />
-
     <!-- Adding Quick Settings tiles -->
     <uses-permission android:name="android.permission.BIND_QUICK_SETTINGS_TILE" />
 
@@ -252,6 +255,8 @@
     <uses-permission android:name="android.permission.GET_RUNTIME_PERMISSIONS" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_SENSITIVE_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" />
 
     <!-- role holder APIs -->
     <uses-permission android:name="android.permission.MANAGE_ROLE_HOLDERS" />
@@ -262,6 +267,8 @@
 
     <!-- the ability to rename notifications posted by other apps -->
     <uses-permission android:name="android.permission.SUBSTITUTE_NOTIFICATION_APP_NAME" />
+    <!-- Google's game records for the Now Bar's score cards, like One UI reads them -->
+    <uses-permission android:name="android.permission.READ_GLOBAL_APP_SEARCH_DATA" />
 
     <!-- shortcut manager -->
     <uses-permission android:name="android.permission.RESET_SHORTCUT_MANAGER_THROTTLING" />
@@ -372,6 +379,16 @@
 
     <uses-permission android:name="android.permission.BIND_APPWIDGET" />
 
+    <!-- Smartspace -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY"/>
+    <uses-permission android:name="android.permission.INTERACT_ACROSS_USERS_FULL"/>
+    <permission android:name="com.android.systemui.permission.SEND_ALERT_BROADCASTS" android:protectionLevel="preinstalled|signature"/>
+    <uses-permission android:name="com.google.android.deskclock.permission.RECEIVE_ALERT_BROADCASTS"/>
+    <uses-permission android:name="com.google.android.apps.nexuslauncher.permission.QSB"/>
+    <protected-broadcast android:name="com.google.android.systemui.smartspace.CLICK_EVENT"/>
+    <protected-broadcast android:name="com.google.android.systemui.smartspace.ENABLE_UPDATE"/>
+    <protected-broadcast android:name="com.google.android.systemui.smartspace.EXPIRE_EVENT"/>
+
     <!-- For clipboard overlay -->
     <uses-permission android:name="android.permission.READ_CLIPBOARD_IN_BACKGROUND" />
     <uses-permission android:name="android.permission.SET_CLIP_SOURCE" />
@@ -432,30 +449,14 @@
     <uses-permission android:name="android.permission.REPORT_UI_LATENCY_STATS"
         android:featureFlag="com.android.server.ui_latency_stats.ui_latency_stats_service" />
 
-    <!-- To broadcast status of the GameSpaceManager -->
-    <uses-permission android:name="android.permission.MANAGE_GAME_MODE" />
-
-    <!-- DataSwitch tile -->
-    <uses-permission android:name="android.permission.WRITE_APN_SETTINGS" />
-
     <!-- OmniJaws -->
     <uses-permission android:name="org.omnirom.omnijaws.READ_WEATHER" />
-    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
     <protected-broadcast android:name="com.android.settingslib.action.REGISTER_SLICE_RECEIVER" />
     <protected-broadcast android:name="com.android.settingslib.action.UNREGISTER_SLICE_RECEIVER" />
     <protected-broadcast android:name="com.android.settings.flashlight.action.FLASHLIGHT_CHANGED" />
     <protected-broadcast android:name="com.android.systemui.action.LAUNCH_SYSTEM_MEDIA_OUTPUT_DIALOG" />
     <protected-broadcast android:name="com.android.systemui.STARTED" />
-
-    <!-- Sync tile -->
-    <uses-permission android:name="android.permission.READ_SYNC_SETTINGS" />
-    <uses-permission android:name="android.permission.WRITE_SYNC_SETTINGS" />
-
-    <!-- VPN tile -->
-    <uses-permission android:name="android.permission.MAINLINE_NETWORK_STACK" />
-
-    <uses-permission android:name="android.permission.FORCE_STOP_PACKAGES" />
 
     <application
         android:name=".application.impl.SystemUIApplicationImpl"
@@ -485,6 +486,21 @@
         <service android:name="SystemUIService"
             android:exported="true"
         />
+        <service
+            android:name=".rr.workbench.screen.WorkbenchShortcutService"
+            android:exported="true"
+            android:permission="android.permission.STATUS_BAR" />
+        <service
+            android:name=".rr.workbench.screen.WorkbenchTileAddService"
+            android:exported="true"
+            android:permission="android.permission.STATUS_BAR" />
+        <service
+            android:name=".ax.AxPlatformBinderService"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.android.systemui.action.AX_PLATFORM" />
+            </intent-filter>
+        </service>
         <service android:name=".wallet.controller.WalletContextualLocationsService"
             android:exported="true"
             />
@@ -609,13 +625,7 @@
             android:exported="false" />
 
         <service android:name=".screenrecord.RecordingService"
-            android:foregroundServiceType="systemExempted"
-            android:exported="true"
-            android:permission="com.android.systemui.permission.SCREEN_RECORDING">
-            <intent-filter>
-                <action android:name="com.android.systemui.screenrecord.RecordingService" />
-            </intent-filter>
-        </service>
+                 android:foregroundServiceType="systemExempted"/>
 
         <service android:name=".recordissue.IssueRecordingService"
                  android:foregroundServiceType="systemExempted"/>
@@ -631,23 +641,6 @@
                 <data android:scheme="package" />
             </intent-filter>
         </receiver>
-
-        <service android:name="com.android.systemui.CPUInfoService"
-                android:exported="true" />
-
-        <service android:name="com.android.systemui.FPSInfoService"
-                android:exported="true" />
-
-        <receiver android:name=".BootReceiver" android:exported="true">
-            <intent-filter>
-                <action android:name="android.intent.action.BOOT_COMPLETED" />
-            </intent-filter>
-        </receiver>
-
-        <!-- Smart Pixels -->
-        <service android:name=".smartpixels.SmartPixelsService"
-                android:enabled="true"
-                android:exported="true" />
 
         <service android:name=".wallpapers.ImageWallpaper"
                 android:singleUser="true"
@@ -1283,54 +1276,14 @@
             </intent-filter>
         </receiver>
 
+        <meta-data
+            android:name="com.google.android.systemui.smartspace.ENABLE_UPDATE"
+            android:value="true" />
+
         <activity android:name=".logcat.LogAccessDialogActivity"
                   android:theme="@android:style/Theme.Translucent.NoTitleBar"
                   android:excludeFromRecents="true"
                   android:exported="false">
-        </activity>
-
-        <activity
-            android:name="com.android.systemui.statusbar.phone.LeftBackSwipeCustomApp"
-            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.MinWidth"
-            android:label="@string/app_picker_dialog_title"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.android.systemui.statusbar.phone.LeftBackSwipeCustomApp" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
-        <activity
-            android:name="com.android.systemui.statusbar.phone.RightBackSwipeCustomApp"
-            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.MinWidth"
-            android:label="@string/app_picker_dialog_title"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.android.systemui.statusbar.phone.RightBackSwipeCustomApp" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
-        <activity
-            android:name="com.android.systemui.statusbar.phone.LeftBackVerticalSwipeCustomApp"
-            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.MinWidth"
-            android:label="@string/app_picker_dialog_title"
-            android:exported="true">
-            <intent-filter>
-                <action android:name="com.android.systemui.statusbar.phone.LeftBackVerticalSwipeCustomApp" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
-        </activity>
-
-        <activity
-            android:name="com.android.systemui.statusbar.phone.RightBackVerticalSwipeCustomApp"
-            android:theme="@android:style/Theme.DeviceDefault.Light.Dialog.MinWidth"
-            android:label="@string/app_picker_dialog_title"
-            android:exported="true" >
-            <intent-filter>
-                <action android:name="com.android.systemui.statusbar.phone.RightBackVerticalSwipeCustomApp" />
-                <category android:name="android.intent.category.DEFAULT" />
-            </intent-filter>
         </activity>
 
         <provider
@@ -1338,6 +1291,28 @@
             android:name="com.android.systemui.keyguard.CustomizationProvider"
             android:exported="true"
             android:permission="android.permission.CUSTOMIZE_SYSTEM_UI"
+            />
+
+        <!-- Clock face previews for Remixer's picker -->
+        <provider
+            android:authorities="com.android.systemui.clockfaces"
+            android:name="com.android.systemui.clocks.ClockFacePreviewProvider"
+            android:exported="true"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS"
+            />
+
+        <provider
+            android:authorities="com.android.systemui.depth"
+            android:name="com.android.systemui.rr.depth.DepthSubjectProvider"
+            android:exported="true"
+            android:singleUser="true"
+            android:permission="android.permission.WRITE_SECURE_SETTINGS"
+            />
+
+        <provider
+            android:authorities="@string/minmode_provider_authority"
+            android:name="com.android.systemui.minmode.MinModeProvider"
+            android:exported="true"
             />
 
         <!-- TODO(b/278897602): Disable EmojiCompatInitializer until threading issues are fixed.

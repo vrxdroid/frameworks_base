@@ -426,8 +426,7 @@ public class CarrierTextManager {
                         plmn = i.getStringExtra(TelephonyManager.EXTRA_PLMN);
                     }
                     mLogger.logUpdateFromStickyBroadcast(plmn, spn);
-                    if (plmn != null && spn != null
-                            && plmn.toLowerCase().contains(spn.toLowerCase())) {
+                    if (Objects.equals(plmn, spn)) {
                         text = plmn;
                     } else {
                         text = concatenate(plmn, spn, mSeparator);

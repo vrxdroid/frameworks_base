@@ -18,6 +18,7 @@ package com.android.systemui.qs.tiles;
 import android.content.Intent;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.provider.Settings.Secure;
 import android.service.quicksettings.Tile;
 import android.widget.Switch;
@@ -34,6 +35,9 @@ import com.android.systemui.plugins.ActivityStarter;
 import com.android.systemui.plugins.FalsingManager;
 import com.android.systemui.plugins.qs.QSTile.BooleanState;
 import com.android.systemui.plugins.statusbar.StatusBarStateController;
+import com.android.systemui.power.ScreenOnTime;
+import com.android.systemui.rr.battery.BatteryRingDrawable;
+import com.android.systemui.rr.battery.NeonRingPrefs;
 import com.android.systemui.qs.QSHost;
 import com.android.systemui.qs.QsEventLogger;
 import com.android.systemui.qs.UserSettingObserver;
@@ -41,12 +45,11 @@ import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
 import com.android.systemui.statusbar.policy.BatteryController;
-import com.android.systemui.statusbar.policy.KeyguardStateController;
 import com.android.systemui.util.settings.SecureSettings;
 
 import javax.inject.Inject;
 
-public class BatterySaverTile extends SecureQSTile<BooleanState> implements
+public class BatterySaverTile extends QSTileImpl<BooleanState> implements
         BatteryController.BatteryStateChangeCallback {
 
     public static final String TILE_SPEC = "battery";
@@ -72,11 +75,10 @@ public class BatterySaverTile extends SecureQSTile<BooleanState> implements
             ActivityStarter activityStarter,
             QSLogger qsLogger,
             BatteryController batteryController,
-            SecureSettings secureSettings,
-            KeyguardStateController keyguardStateController
+            SecureSettings secureSettings
     ) {
         super(host, uiEventLogger, backgroundLooper, mainHandler, falsingManager, metricsLogger,
-                statusBarStateController, activityStarter, qsLogger, keyguardStateController);
+                statusBarStateController, activityStarter, qsLogger);
         mBatteryController = batteryController;
         mBatteryController.observe(getLifecycle(), this);
         int currentUser = host.getUserContext().getUserId();
@@ -128,14 +130,11 @@ public class BatterySaverTile extends SecureQSTile<BooleanState> implements
 
     @Override
     public Intent getLongClickIntent() {
-        return new Intent(Intent.ACTION_POWER_USAGE_SUMMARY);
+        return new Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS);
     }
 
-    protected void handleClick(@Nullable Expandable expandable, boolean keyguardShowing) {
-        if (checkKeyguard(expandable, keyguardShowing)) {
-            return;
-        }
-
+    @Override
+    protected void handleClick(@Nullable Expandable expandable) {
         if (getState().state == Tile.STATE_UNAVAILABLE) {
             return;
         }
@@ -154,7 +153,16 @@ public class BatterySaverTile extends SecureQSTile<BooleanState> implements
         state.icon = maybeLoadResourceIcon(mPowerSave
                 ? R.drawable.qs_battery_saver_icon_on : R.drawable.qs_battery_saver_icon_off);
         state.label = mContext.getString(R.string.battery_detail_switch_title);
-        state.secondaryLabel = "";
+        String sot = ScreenOnTime.isEnabled(mContext)
+                ? ScreenOnTime.label(mContext, () -> refreshState(null)) : null;
+        // RR: the neon ring and the level, like the status bar's.
+        if (NeonRingPrefs.tileRing(mContext)) {
+            int size = (int) (24 * mContext.getResources().getDisplayMetrics().density);
+            state.icon = new DrawableIcon(new BatteryRingDrawable(mLevel, mPluggedIn, size));
+            String percent = java.text.NumberFormat.getPercentInstance().format(mLevel / 100.0);
+            sot = sot != null ? percent + " \u00b7 " + sot : percent;
+        }
+        state.secondaryLabel = sot != null ? sot : "";
         state.contentDescription = state.label;
         state.value = mPowerSave;
         state.expandedAccessibilityClassName = Switch.class.getName();

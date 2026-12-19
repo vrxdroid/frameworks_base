@@ -17,14 +17,20 @@
 package com.android.systemui.qs.panels.ui.viewmodel
 
 import com.android.systemui.qs.panels.shared.model.SizedTile
+import com.android.systemui.qs.panels.shared.model.TilePlacement
 import com.android.systemui.qs.panels.shared.model.TileRow
+import com.android.systemui.qs.pipeline.shared.TileSpec
 
 /** The viewmodel for a paginated grid layout. */
 interface PaginatableViewModel {
     /** Keys to use to invalidate the pages, other than the tiles and rows. */
     val pageKeys: Array<Any>
 
+    val freePlacement: Boolean
+
     fun splitIntoPages(tiles: List<TileViewModel>, rows: Int): List<List<TileViewModel>>
+
+    fun placeTiles(tiles: List<TileViewModel>, rows: Int): Map<TileSpec, TilePlacement>
 
     companion object {
         /**

@@ -1,0 +1,12 @@
+package {
+    default_applicable_licenses: ["frameworks_base_packages_SystemUI_license"],
+}
+
+android_library {
+    name: "RRIslandViewsLib",
+    srcs: [":RRIslandViews-srcs"],
+    manifest: "AndroidManifest.xml",
+    platform_apis: true,
+    // Soong adds the Kotlin stdlib only for .kt files listed directly in srcs.
+    static_libs: ["kotlin-stdlib"],
+}

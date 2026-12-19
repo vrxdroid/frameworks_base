@@ -60,7 +60,6 @@ object KeyguardIndicationAreaBinder {
         disposables += DisposableHandle {
             previous?.let { indicationController.indicationArea = it }
         }
-        indicationController.setIndicationArea(view)
 
         val indicationText: TextView = view.requireViewById(R.id.keyguard_indication_text)
         val indicationTextBottom: TextView =
@@ -95,12 +94,7 @@ object KeyguardIndicationAreaBinder {
 
                     launch("$TAG#viewModel.indicationAreaTranslationY") {
                         configurationBasedDimensions
-                            .map {
-                                minOf(
-                                    it.indicationAreaBottomMarginPx,
-                                    it.defaultBurnInPreventionYOffsetPx
-                                )
-                            }
+                            .map { it.defaultBurnInPreventionYOffsetPx }
                             .flatMapLatest { defaultBurnInOffsetY ->
                                 viewModel.indicationAreaTranslationY(defaultBurnInOffsetY)
                             }
@@ -149,15 +143,12 @@ object KeyguardIndicationAreaBinder {
                 view.resources.getDimensionPixelSize(
                     com.android.internal.R.dimen.text_size_small_material
                 ),
-            indicationAreaBottomMarginPx =
-                view.resources.getDimensionPixelSize(R.dimen.keyguard_indication_margin_bottom),
         )
     }
 
     private data class ConfigurationBasedDimensions(
         val defaultBurnInPreventionYOffsetPx: Int,
         val indicationAreaPaddingPx: Int,
-        val indicationAreaBottomMarginPx: Int,
         val indicationTextSizePx: Int,
     )
 

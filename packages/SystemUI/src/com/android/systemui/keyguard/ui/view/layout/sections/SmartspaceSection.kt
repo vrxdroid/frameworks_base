@@ -78,6 +78,10 @@ constructor(
 
     override fun onRebuildEnd() {
         smartspaceController.suppressDisconnects = false
+        // At a Glance was switched off: nothing is left to feed, so end the session.
+        if (smartspaceView == null && dateView == null && dateViewLargeClock == null) {
+            smartspaceController.disconnect()
+        }
     }
 
     override fun addViews(constraintLayout: ConstraintLayout) {
@@ -284,38 +288,20 @@ constructor(
 
             if (dateWeatherBelowSmallClock || !dateWeatherBelowLargeClock) {
                 createBarrier(
-                    R.id.smart_space_barrier_bottom,
-                    Barrier.BOTTOM,
-                    0,
-                    *intArrayOf(sharedR.id.bc_smartspace_view, sharedR.id.date_smartspace_view),
-                )
-                createBarrier(
                     R.id.smart_space_barrier_top,
                     Barrier.TOP,
                     0,
                     *intArrayOf(sharedR.id.bc_smartspace_view, sharedR.id.date_smartspace_view),
                 )
             } else {
-                createBarrier(
-                    R.id.smart_space_barrier_bottom,
-                    Barrier.BOTTOM,
-                    0,
-                    sharedR.id.bc_smartspace_view,
-                )
-                createBarrier(
-                    R.id.smart_space_barrier_top,
-                    Barrier.TOP,
-                    0,
-                    sharedR.id.bc_smartspace_view,
-                )
+                createBarrier(R.id.smart_space_barrier_top, Barrier.TOP, 0, sharedR.id.bc_smartspace_view)
             }
         }
         updateVisibility(constraintSet, isLargeClockVisible)
     }
 
     override fun removeViews(constraintLayout: ConstraintLayout) {
-        if (!keyguardSmartspaceViewModel.isSmartspaceEnabled) return
-
+        // No enabled check: the At a Glance switch may already be off for views added under it.
         // The viewTreeObserver listener need to be removed before the view is detached, because the
         // viewTreeObserver is reset when the view is detached. See [View::getViewTreeObserver].
         smartspaceView?.viewTreeObserver?.removeOnGlobalLayoutListener(smartspaceVisibilityListener)
@@ -329,8 +315,12 @@ constructor(
             }
         }
         keyguardUnlockAnimationController.lockscreenSmartspace = null
+        smartspaceView = null
+        dateView = null
+        dateViewLargeClock = null
 
         disposableHandle?.dispose()
+        disposableHandle = null
     }
 
     private fun updateVisibility(constraintSet: ConstraintSet, isLargeClockVisible: Boolean) {

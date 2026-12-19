@@ -50,8 +50,11 @@ import android.annotation.Nullable;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import android.graphics.BlendMode;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Matrix;
 import android.graphics.Outline;
 import android.graphics.Paint;
 import android.graphics.Path;
@@ -91,11 +94,13 @@ import com.android.app.animation.Interpolators;
 import com.android.internal.annotations.VisibleForTesting;
 import com.android.internal.jank.InteractionJankMonitor;
 import com.android.internal.policy.SystemBarUtils;
+import com.android.internal.util.catalyxx.GlassSettings;
 import com.android.keyguard.BouncerPanelExpansionCalculator;
 import com.android.keyguard.KeyguardSliceView;
 import com.android.systemui.Dependency;
 import com.android.systemui.Dumpable;
 import com.android.systemui.ExpandHelper;
+import com.android.systemui.glass.ui.OwnGlass;
 import com.android.systemui.notifications.ui.YSpace;
 import com.android.systemui.res.R;
 import com.android.systemui.scene.shared.flag.SceneContainerFlag;
@@ -186,6 +191,8 @@ public class NotificationStackScrollLayout
     static final float RUBBER_BAND_FACTOR_NORMAL = 0.1f;
     private static final float RUBBER_BAND_FACTOR_AFTER_EXPAND = 0.15f;
     private static final float RUBBER_BAND_FACTOR_ON_PANEL_EXPAND = 0.21f;
+    /** How far notifications fade out under the shade's header, with Catalyxx glass. */
+    private static final float SCROLL_FADE_LENGTH_DP = 40f;
     /**
      * Sentinel value for no current active pointer. Used by {@link #mActivePointerId}.
      */
@@ -508,6 +515,7 @@ public class NotificationStackScrollLayout
     private final Rect mBackgroundAnimationRect = new Rect();
     private final ArrayList<BiConsumer<Float, Float>> mExpandedHeightListeners = new ArrayList<>();
     private int mHeadsUpInset;
+    private boolean mFullWidthNotificationsInLandscape = false;
 
     /**
      * The position of the scroll boundary relative to this view. This is where the notifications
@@ -570,6 +578,15 @@ public class NotificationStackScrollLayout
     private int mRoundedRectClippingRight;
     private int mRoundedRectClippingYTranslation;
     private final float[] mRoundedClipCornerRadii = new float[8];
+
+    /**
+     * Catalyxx glass: notifications fade out toward the top of {@link #mRoundedClipPath} as they
+     * scroll up under the shade's header, by this gradient taking them away there.
+     */
+    private final LinearGradient mScrollFadeShader = new LinearGradient(
+            0, 0, 0, 1, Color.BLACK, Color.TRANSPARENT, Shader.TileMode.CLAMP);
+    private final Paint mScrollFadePaint = new Paint();
+    private final Matrix mScrollFadeMatrix = new Matrix();
 
     /**
      * Whether stackY should be animated in case the view is getting shorter than the scroll
@@ -681,6 +698,8 @@ public class NotificationStackScrollLayout
 
     public NotificationStackScrollLayout(Context context, AttributeSet attrs) {
         super(context, attrs, 0, 0);
+        mScrollFadePaint.setShader(mScrollFadeShader);
+        mScrollFadePaint.setBlendMode(BlendMode.DST_OUT);
         Resources res = getResources();
         mDebugLines = notificationDebugDrawing();
         mDebugRemoveAnimation = SPEW;
@@ -990,6 +1009,8 @@ public class NotificationStackScrollLayout
         mHeadsUpInset = mStatusBarHeight + res.getDimensionPixelSize(
                 R.dimen.heads_up_status_bar_padding);
         mQsScrollBoundaryPosition = SystemBarUtils.getQuickQsOffsetHeight(mContext);
+        mFullWidthNotificationsInLandscape = res.getBoolean(
+                R.bool.config_fullWidthNotificationsInLandscape);
     }
 
     void updateSidePadding(int viewWidth) {
@@ -1020,7 +1041,8 @@ public class NotificationStackScrollLayout
             }
 
             if (orientation == Configuration.ORIENTATION_PORTRAIT
-                    || mShouldUseSplitNotificationShade) {
+                    || mShouldUseSplitNotificationShade
+                    || mFullWidthNotificationsInLandscape) {
                 return;
             }
 
@@ -3554,6 +3576,16 @@ public class NotificationStackScrollLayout
         setLaunchingNotification(params != null);
         updateLaunchedNotificationClipPath();
         requestChildrenUpdate();
+        invalidateGlassInShade();
+    }
+
+    /** Catalyxx glass in the open shade follows the opening app's cover (getGlassLaunchCover()). */
+    private void invalidateGlassInShade() {
+        for (int i = 0; i < getChildCount(); i++) {
+            if (getChildAt(i) instanceof ActivatableNotificationView row && row.isGlassInShade()) {
+                row.invalidateGlassBackground();
+            }
+        }
     }
 
     private void updateAnimationState(boolean running, View child) {
@@ -6459,6 +6491,11 @@ public class NotificationStackScrollLayout
         float pulseHeight = getPulseHeight();
         // The total distance required to fully reveal the header
         float totalDistance = getIntrinsicPadding();
+        if (totalDistance <= 0) {
+            // RR: no padding before the first layout after boot. smoothStep would divide 0 by 0,
+            // and the NaN header translation puts QQS on the lock screen.
+            return pulseHeight > 0 ? 1f : 0f;
+        }
         return MathUtils.smoothStep(0, totalDistance, pulseHeight);
     }
 
@@ -6688,6 +6725,50 @@ public class NotificationStackScrollLayout
     }
 
     /**
+     * Catalyxx glass in the open shade: where notifications are clipped now, in this view's
+     * coordinates, and what's cut out of that (empty for nothing). False while nothing clips them.
+     * SurfaceFlinger's glass doesn't see the canvas's clip, so a notification's glass stops at
+     * this itself.
+     */
+    public boolean getGlassClip(RectF clip, RectF cutOut) {
+        if (!mShouldUseRoundedRectClipping) {
+            return false;
+        }
+        clip.set(mRoundedRectClippingLeft,
+                mRoundedRectClippingTop + mRoundedRectClippingYTranslation,
+                mRoundedRectClippingRight,
+                mRoundedRectClippingBottom + mRoundedRectClippingYTranslation);
+        cutOut.setEmpty();
+        final ShadeScrimShape negative = mScrollViewFields.negativeClippingShape;
+        if (mShouldUseNegativeRoundedRectClipping && negative != null) {
+            final ShadeScrimBounds bounds = negative.getBounds();
+            cutOut.set(bounds.getLeft(), bounds.getTop(), bounds.getRight(), bounds.getBottom());
+        }
+        return true;
+    }
+
+    /**
+     * Catalyxx glass in the open shade while a notification opens its app: the part of the screen
+     * the app covers now, in this view's coordinates. False while none is opening. The opening app
+     * is drawn over the shade, so glass under it can go; by the end it covers the screen and all
+     * the glass has gone before the app moves back under the shade, where the shade's last frame
+     * would otherwise show the glass over the app for a frame.
+     */
+    public boolean getGlassLaunchCover(RectF cover) {
+        if (!mLaunchingNotification || mLaunchAnimationParams == null) {
+            return false;
+        }
+        getLocationOnScreen(mGlassLocation);
+        cover.set(mLaunchAnimationParams.getLeft() - mGlassLocation[0],
+                mLaunchAnimationParams.getTop() - mGlassLocation[1],
+                mLaunchAnimationParams.getRight() - mGlassLocation[0],
+                mLaunchAnimationParams.getBottom() - mGlassLocation[1]);
+        return true;
+    }
+
+    private final int[] mGlassLocation = new int[2];
+
+    /**
      * Set rounded rect clipping bounds on this view.
      */
     public void setRoundedClippingBounds(int left, int top, int right, int bottom, int topRadius,
@@ -6893,8 +6974,58 @@ public class NotificationStackScrollLayout
                 //  of in dispatchDraw
                 applyClipToCanvas(canvas);
             }
-            super.dispatchDraw(canvas);
+            final float scrollFade = getScrollFade();
+            if (scrollFade > 0f) {
+                dispatchDrawWithScrollFade(canvas, scrollFade);
+            } else {
+                super.dispatchDraw(canvas);
+            }
         }
+    }
+
+    /**
+     * How much notifications fade out under the shade's header now, from 0 for not at all to 1:
+     * with Catalyxx glass on notifications, while they're scrolled up toward the header. It comes
+     * in over the first scroll, as Android's own fading edges do.
+     */
+    private float getScrollFade() {
+        if (!mShouldUseRoundedRectClipping || mLaunchingNotification || mOwnScrollY <= 0
+                || mAmbientState.isOnKeyguard()
+                || !OwnGlass.INSTANCE.isOn(GlassSettings.PLACE_NOTIFICATIONS)
+                || !OwnGlass.INSTANCE.getScrollFade()) {
+            return 0f;
+        }
+        return Math.min(1f, mOwnScrollY / getScrollFadeLength());
+    }
+
+    private float getScrollFadeLength() {
+        return SCROLL_FADE_LENGTH_DP * getResources().getDisplayMetrics().density;
+    }
+
+    /**
+     * Draws the notifications fading out by {@code fade} (0 to 1) toward the top of the clip,
+     * where they scroll up under the shade's header. Only that band goes through a layer, so
+     * scrolling stays as smooth as without it; the children draw twice, in and outside of it.
+     */
+    private void dispatchDrawWithScrollFade(Canvas canvas, float fade) {
+        final float top = mRoundedRectClippingTop + mRoundedRectClippingYTranslation;
+        final float length = getScrollFadeLength();
+        final float bottom = top + length;
+        final int width = getWidth();
+        // Outside the band, as Android draws them; the clip keeps them within its sides
+        int count = canvas.save();
+        canvas.clipOutRect(0, top, width, bottom);
+        super.dispatchDraw(canvas);
+        canvas.restoreToCount(count);
+        // In it, taken away toward the top
+        count = canvas.saveLayer(0, top, width, bottom, null);
+        super.dispatchDraw(canvas);
+        mScrollFadeMatrix.setScale(1f, length);
+        mScrollFadeMatrix.postTranslate(0f, top);
+        mScrollFadeShader.setLocalMatrix(mScrollFadeMatrix);
+        mScrollFadePaint.setAlpha(Math.round(fade * 255));
+        canvas.drawRect(0, top, width, bottom, mScrollFadePaint);
+        canvas.restoreToCount(count);
     }
 
     private void applyClipToCanvas(Canvas canvas) {

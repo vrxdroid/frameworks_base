@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="weather_condition_clouds">"Bewölkt"</string>
+    <string name="weather_condition_wind">Windig</string>
+    <string name="weather_condition_rain">Regnerisch</string>
+    <string name="weather_condition_clear">Klarer Himmel</string>
+    <string name="weather_condition_storm">Stürmisch</string>
+    <string name="weather_condition_snow">Schneereich</string>
+    <string name="weather_condition_mist">Neblig</string>
+    <string name="quick_settings_preferred_network_label">Bevorzugtes Netzwerk</string>
+    <string name="quick_settings_preferred_network_unsupported">"Nicht unterstützt"</string>
+    <string name="app_volume_panel_title">App-Lautstärke</string>
+    <string name="app_volume_panel_subtitle_idle">Lautstärke für jede Audio abspielende App anpassen</string>
+    <string name="app_volume_panel_empty">Gerade spielt keine App Audio ab</string>
+    <string name="app_volume_panel_percent"><xliff:g id="percent" example="50">%d</xliff:g> Prozent</string>
+</resources>

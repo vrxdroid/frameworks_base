@@ -22,6 +22,7 @@ import android.app.ActivityManager;
 import android.app.ActivityTaskManager;
 import android.app.AlarmManager;
 import android.app.AppOpsManager;
+import android.app.AxSandboxManager;
 import android.app.IActivityManager;
 import android.app.IActivityTaskManager;
 import android.app.INotificationManager;
@@ -103,7 +104,6 @@ import android.telecom.TelecomManager;
 import android.telephony.CarrierConfigManager;
 import android.telephony.SubscriptionManager;
 import android.telephony.TelephonyManager;
-import android.telephony.ims.ImsManager;
 import android.telephony.satellite.SatelliteManager;
 import android.uilatencystats.UiLatencyStatsManager;
 import android.view.CrossWindowBlurListeners;
@@ -137,7 +137,6 @@ import com.android.systemui.user.utils.UserScopedService;
 import com.android.systemui.user.utils.UserScopedServiceImpl;
 import com.android.systemui.utils.windowmanager.WindowManagerProvider;
 import com.android.systemui.utils.windowmanager.WindowManagerProviderImpl;
-import com.android.systemui.statusbar.policy.TaskHelper;
 
 import dagger.Module;
 import dagger.Provides;
@@ -846,12 +845,6 @@ public class FrameworkServicesModule {
 
     @Provides
     @Singleton
-    public TaskHelper provideTaskHelper(Context context) {
-        return new TaskHelper(context);
-    }
-
-    @Provides
-    @Singleton
     static IDeviceIdleController provideDeviceIdleController() {
         return IDeviceIdleController.Stub.asInterface(
                 ServiceManager.getService(Context.DEVICE_IDLE_CONTROLLER));
@@ -862,6 +855,13 @@ public class FrameworkServicesModule {
     @Nullable
     static SupervisionManager provideSupervisionManager(Context context) {
         return (SupervisionManager) context.getSystemService(Context.SUPERVISION_SERVICE);
+    }
+
+    @Provides
+    @Singleton
+    @Nullable
+    static AxSandboxManager provideAxSandboxManager(Context context) {
+        return context.getSystemService(AxSandboxManager.class);
     }
 
     @Provides
@@ -883,12 +883,5 @@ public class FrameworkServicesModule {
     @Nullable
     static IPeopleManager provideIPeopleManager() {
         return IPeopleManager.Stub.asInterface(ServiceManager.getService(Context.PEOPLE_SERVICE));
-    }
-
-    @Provides
-    @Singleton
-    @Nullable
-    static ImsManager provideImsManager(Context context) {
-        return context.getSystemService(ImsManager.class);
     }
 }

@@ -18,11 +18,15 @@
 package com.android.systemui.keyguard.ui.viewmodel
 
 import android.content.Context
+import android.graphics.Color
+import com.android.internal.util.catalyxx.GlassLook
+import com.android.internal.util.catalyxx.GlassSettings
 import com.android.settingslib.Utils
 import com.android.systemui.Flags.enableLockscreenBlur
 import com.android.systemui.common.shared.colors.SurfaceEffectColors
 import com.android.systemui.common.ui.domain.interactor.ConfigurationInteractor
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.glass.data.repository.GlassRepository
 import com.android.systemui.keyguard.domain.interactor.KeyguardTransitionInteractor
 import com.android.systemui.keyguard.shared.model.KeyguardState
 import com.android.systemui.scene.domain.interactor.SceneInteractor
@@ -36,7 +40,6 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.onStart
 
@@ -74,39 +77,64 @@ constructor(
     toAodEndStateTransitionViewModel: ToAodEndStateTransitionViewModel,
     toDozingEndStateTransitionViewModel: ToDozingEndStateTransitionViewModel,
     windowRootViewBlurInteractor: WindowRootViewBlurInteractor,
+    glassRepository: GlassRepository,
     private val sceneInteractor: Lazy<SceneInteractor>,
 ) {
+    /**
+     * Whether the background blurs what's behind it: blur works now, and the stock flag or
+     * Catalyxx glass is on for the lock screen.
+     */
+    val isBlurShown: Flow<Boolean> =
+        if (enableLockscreenBlur()) {
+            windowRootViewBlurInteractor.isBlurCurrentlySupported
+        } else {
+            combine(
+                windowRootViewBlurInteractor.isBlurCurrentlySupported,
+                glassRepository.isOn(GlassSettings.PLACE_LOCKSCREEN),
+            ) { isSupported, isGlassOn ->
+                isSupported && isGlassOn
+            }
+        }
+
+    /** What Catalyxx glass multiplies the background's blur radius by. */
+    val blurRadiusScale: Flow<Float> = glassRepository.blurScale(GlassSettings.PLACE_LOCKSCREEN)
+
+    /**
+     * How Catalyxx glass's curved rim draws the background, or null while it's plain blur. The
+     * glass brings its own color, so [color] leaves the background clear while this isn't null.
+     */
+    val glassLook: Flow<GlassLook?> =
+        combine(
+            configurationInteractor.onAnyConfigurationChange,
+            isBlurShown,
+            glassRepository.rim(GlassSettings.PLACE_LOCKSCREEN),
+        ) { _, isBlurShown, rim ->
+            if (isBlurShown) {
+                rim?.look(context, SurfaceEffectColors.surfaceEffect1(context))
+            } else {
+                null
+            }
+        }
+
     val color: Flow<Int> =
         deviceEntryIconViewModel.useBackgroundProtection.flatMapLatest { useBackground ->
             if (useBackground) {
-                if (!enableLockscreenBlur()) {
-                    configurationInteractor.onAnyConfigurationChange
-                        .map {
-                            Utils.getColorAttrDefaultColor(
-                                context,
-                                com.android.internal.R.attr.colorSurface,
-                            )
-                        }
-                        .onStart {
-                            emit(
-                                Utils.getColorAttrDefaultColor(
-                                    context,
-                                    com.android.internal.R.attr.colorSurface,
-                                )
-                            )
-                        }
-                } else {
-                    configurationInteractor.onAnyConfigurationChange.combine(
-                        windowRootViewBlurInteractor.isBlurCurrentlySupported
-                    ) { config, isSupported ->
-                        if (isSupported) {
-                            SurfaceEffectColors.surfaceEffect1(context)
-                        } else {
-                            Utils.getColorAttrDefaultColor(
-                                context,
-                                com.android.internal.R.attr.colorSurface,
-                            )
-                        }
+                combine(
+                    configurationInteractor.onAnyConfigurationChange,
+                    isBlurShown,
+                    glassRepository.tint(GlassSettings.PLACE_LOCKSCREEN),
+                    glassLook,
+                ) { _, isBlurShown, glassTint, glassLook ->
+                    if (isBlurShown && glassLook != null) {
+                        Color.TRANSPARENT
+                    } else if (isBlurShown) {
+                        val androidColor = SurfaceEffectColors.surfaceEffect1(context)
+                        glassTint?.over(context, androidColor) ?: androidColor
+                    } else {
+                        Utils.getColorAttrDefaultColor(
+                            context,
+                            com.android.internal.R.attr.colorSurface,
+                        )
                     }
                 }
             } else {

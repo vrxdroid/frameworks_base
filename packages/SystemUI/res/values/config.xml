@@ -45,7 +45,7 @@
     <integer name="navigation_bar_deadzone_orientation">0</integer>
 
     <!-- Whether or not lockscreen shortcuts can be customized -->
-    <bool name="custom_lockscreen_shortcuts_enabled">true</bool>
+    <bool name="custom_lockscreen_shortcuts_enabled">false</bool>
 
     <!-- Whether or not long-pressing on keyguard will display to customize lockscreen -->
     <bool name="long_press_keyguard_customize_lockscreen_enabled">false</bool>
@@ -56,7 +56,7 @@
          enabled for OLED devices to reduce/prevent burn in on the navigation bar (because of the
          black background and static button placements) and disabled for all other devices to
          prevent wasting cpu cycles on the dimming animation -->
-    <bool name="config_navigation_bar_enable_auto_dim_no_visible_wallpaper">false</bool>
+    <bool name="config_navigation_bar_enable_auto_dim_no_visible_wallpaper">true</bool>
 
     <!-- The number of rows in the paginated grid QuickSettings -->
     <integer name="quick_settings_paginated_grid_num_rows">4</integer>
@@ -80,12 +80,12 @@
 
     <!-- The default tiles to display in QuickSettings-->
     <string name="quick_settings_tiles_default" translatable="false">
-        internet,bt,dnd,cast,flashlight,airplane,rotation,wallet,alarm,controls,screenrecord,battery
+        rrmedia,rrbrightness,rrvolume,rrsound,internet,bt,dnd,cast,flashlight,airplane,rotation,wallet,alarm,controls,screenrecord,battery
     </string>
 
     <!-- The default tiles to display in QuickSettings after the internet tile split-->
     <string name="quick_settings_tiles_default_split" translatable="false">
-        wifi,bt,cell,cast,dnd,wallet,airplane,rotation,flashlight,battery,alarm,controls,screenrecord
+        rrmedia,rrbrightness,rrvolume,rrsound,wifi,bt,cell,cast,dnd,wallet,airplane,rotation,flashlight,battery,alarm,controls,screenrecord
     </string>
 
     <!-- The default large tiles in Quick Settings after the internet tile split -->
@@ -107,7 +107,7 @@
 
     <!-- Tiles native to System UI. Order should match "quick_settings_tiles_default" -->
     <string name="quick_settings_tiles_stock" translatable="false">
-        internet,wifi,bt,flashlight,dnd,modes_dnd,alarm,airplane,controls,wallet,rotation,battery,cast,screenrecord,mictoggle,cameratoggle,location,nfc,hotspot,inversion,saver,dark,work,night,reverse,reduce_brightness,qr_code_scanner,onehanded,color_correction,dream,font_scaling,record_issue,hearing_devices,notes,desktopeffects,cell,refresh_rate,heads_up,sync,ambient_display,sound,usb_tether,aod,caffeine,cpuinfo,fpsinfo,vpn_tethering,compass,vpn,volume_panel,screenshot,powershare,sleep_mode,dataswitch,volume,notif_supress,animation_scale,nirvana,smartpixels,dns,tracker_shield
+        internet,wifi,bt,flashlight,dnd,modes_dnd,alarm,airplane,nfc,controls,wallet,rotation,battery,cast,screenrecord,mictoggle,cameratoggle,location,hotspot,inversion,saver,dark,work,night,reverse,reduce_brightness,qr_code_scanner,onehanded,color_correction,font_scaling,record_issue,hearing_devices,notes,desktopeffects,cell,ambient_display,aod,bypass_charge,caffeine,heads_up,powershare,profiles,reading_mode,sync,usb_tether,vpn,clear_voice,rrmedia,rrvolume,rrbrightness,rrsound,rrnetwork,rrfocus,rrworkbench,rrusb,dns,rrlook,preferred_network
     </string>
 
     <!-- The tiles to display in QuickSettings -->
@@ -303,7 +303,7 @@
     <item name="doze_activity_sensor_threshold_latch" translatable="false" format="float" type="dimen"></item>
 
     <!-- Doze: pulse parameter - how long does it take to fade in? -->
-    <integer name="doze_pulse_duration_in">100</integer>
+    <integer name="doze_pulse_duration_in">130</integer>
 
     <!-- Doze: pulse parameter - once faded in, how long does it stay visible? -->
     <integer name="doze_pulse_duration_visible">6000</integer>
@@ -527,7 +527,7 @@
          screenshots. The icon for this app will be shown to the user when informing them that a
          screenshot has been saved to a different profile (e.g. work profile). If blank, a default
          icon will be shown. -->
-    <string name="config_screenshotFilesApp" translatable="false">com.android.documentsui/.files.LauncherActivity</string>
+    <string name="config_screenshotFilesApp" translatable="false"></string>
 
     <!-- Recommends a UI mode for the default note-taking app when launched with
          android.content.Intent#ACTION_CREATE_NOTE
@@ -963,12 +963,14 @@
     <!-- Icons that don't show in a collapsed non-keyguard statusbar -->
     <string-array name="config_collapsed_statusbar_icon_blocklist" translatable="false">
         <item>@*android:string/status_bar_volume</item>
+        <item>@*android:string/status_bar_alarm_clock</item>
         <item>@*android:string/status_bar_call_strength</item>
     </string-array>
 
     <!-- Icons that don't show in a collapsed statusbar on keyguard -->
     <string-array name="config_keyguard_statusbar_icon_blocklist" translatable="false">
         <item>@*android:string/status_bar_volume</item>
+        <item>@*android:string/status_bar_alarm_clock</item>
         <item>@*android:string/status_bar_call_strength</item>
     </string-array>
 
@@ -1171,6 +1173,12 @@
 
     <!-- Whether minmode is enabled on the device. -->
     <bool name="config_minmode_enabled">false</bool>
+    <!-- ContentProvider authority for MinMode IPC. -->
+    <string name="minmode_provider_authority" translatable="false">com.android.systemui.minmode.minmodeprovider</string>
+    <!-- Burn-in protection shift interval (ms), padding, and shift step (px) read by MinMode clients. -->
+    <integer name="minmode_burnin_interval_ms">60000</integer>
+    <integer name="minmode_burnin_padding">5</integer>
+    <integer name="minmode_burnin_shift_px">1</integer>
 
     <!-- Indicates post recording flow to use flat bottom bar to save vertical space -->
     <bool name="screen_record_post_recording_flat_bottom_bar">false</bool>

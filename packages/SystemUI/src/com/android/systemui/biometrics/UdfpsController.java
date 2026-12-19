@@ -41,7 +41,6 @@ import android.hardware.biometrics.BiometricFingerprintConstants;
 import android.hardware.biometrics.BiometricPrompt;
 import android.hardware.biometrics.BiometricSourceType;
 import android.hardware.biometrics.SensorProperties;
-import android.hardware.display.ColorDisplayManager;
 import android.hardware.display.DisplayManager;
 import android.hardware.fingerprint.FingerprintManager;
 import android.hardware.fingerprint.FingerprintSensorProperties;
@@ -216,6 +215,9 @@ public class UdfpsController implements DozeReceiver, Dumpable {
     private int mActivePointerId = MotionEvent.INVALID_POINTER_ID;
     // Whether a pointer has been pilfered for current gesture
     private boolean mPointerPilfered = false;
+    // Whether the current gesture is still down.
+    private boolean mGestureDown = false;
+    @Nullable private GestureKeeper mGestureKeeper;
     // The timestamp of the most recent touch log.
     private long mTouchLogTime;
     // The timestamp of the most recent log of a touch InteractionEvent.
@@ -243,14 +245,6 @@ public class UdfpsController implements DozeReceiver, Dumpable {
     private UdfpsAnimation mUdfpsAnimation;
     private boolean mKeyguardCallbackRegistered = false;
 
-    private boolean mDisableSmartPixels;
-    private boolean mSmartPixelsFlag;
-    private boolean mSmartPixelsEnabled;
-    private boolean mSmartPixelsOnPowerSave;
-
-    private boolean mNightDisplayActivated;
-    private ColorDisplayManager mColorDisplayManager;
-
     @VisibleForTesting
     public static final VibrationAttributes UDFPS_VIBRATION_ATTRIBUTES =
             new VibrationAttributes.Builder()
@@ -272,9 +266,6 @@ public class UdfpsController implements DozeReceiver, Dumpable {
     private final ScreenLifecycle.Observer mScreenObserver = new ScreenLifecycle.Observer() {
         @Override
         public void onScreenTurnedOn() {
-            if (mDisableSmartPixels) {
-                isSmartPixelsEnabled();
-            }
             mScreenOn = true;
             if (mAodInterruptRunnable != null) {
                 mAodInterruptRunnable.run();
@@ -373,7 +364,6 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         @Override
         public void showUdfpsOverlay(long requestId, int sensorId, int reason,
                 @NonNull IUdfpsOverlayControllerCallback callback) {
-            maybeDisableNightMode();
             mUdfpsOverlayInteractor.setRequestId(requestId);
             mFgExecutor.execute(() -> UdfpsController.this.showUdfpsOverlay(
                     new UdfpsControllerOverlay(
@@ -406,7 +396,6 @@ public class UdfpsController implements DozeReceiver, Dumpable {
 
         @Override
         public void hideUdfpsOverlay(int sensorId) {
-            maybeRestoreNightMode();
             mFgExecutor.execute(() -> {
                 if (mKeyguardUpdateMonitor.isFingerprintDetectionRunning()) {
                     // if we get here, we expect keyguardUpdateMonitor's fingerprintRunningState
@@ -652,6 +641,12 @@ public class UdfpsController implements DozeReceiver, Dumpable {
                     + mOverlay.getRequestId());
             return false;
         }
+        final int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            mGestureDown = true;
+        } else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            mGestureDown = false;
+        }
         if (event.getAction() == MotionEvent.ACTION_DOWN
                 || event.getAction() == MotionEvent.ACTION_HOVER_ENTER) {
             // Reset on ACTION_DOWN, start of new gesture
@@ -855,7 +850,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         mSceneInteractorLazy = sceneInteractorLazy;
 
         mDumpManager.registerDumpable(TAG, this);
-
+        
         mAuthController = authController;
 
         mOrientationListener = new BiometricDisplayListener(
@@ -887,11 +882,8 @@ public class UdfpsController implements DozeReceiver, Dumpable {
             mWakefulnessLifecycle.addObserver(mWakefulnessLifecycleObserver);
         }
 
-        mDisableSmartPixels = mContext.getResources().getBoolean(com.android.systemui.res.R.bool.config_disableSmartPixelsOnUDFPS);
-        mColorDisplayManager = mContext.getSystemService(ColorDisplayManager.class);
-
-        if (com.android.internal.util.voltage.VoltageUtils.isPackageInstalled(mContext,
-                "com.power.hub.udfps.animations")) {
+        if (com.android.internal.util.rr.Utils.isPackageInstalled(mContext,
+                "com.resurrection.udfps.animations")) {
             updateUdfpsAnimation();
             mConfigurationController.addCallback(mConfigurationListener);
         }
@@ -905,60 +897,6 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         mUdfpsAnimation = new UdfpsAnimation(mContext, mWindowManager, mSensorProps, mAuthController);
         if (mUdfpsAnimation != null) {
             mUdfpsAnimation.updatePosition();
-        }
-    }
-
-    private void isSmartPixelsEnabled() {
-        if (!mSmartPixelsFlag) {
-            mSmartPixelsEnabled = Settings.System.getIntForUser(
-                    mContext.getContentResolver(), Settings.System.SMART_PIXELS_ENABLE,
-                    0, mContext.getUserId()) != 0;
-            Log.i(TAG, "SmartPixels: SmartPixels enabled - " + mSmartPixelsEnabled);
-            mSmartPixelsOnPowerSave = Settings.System.getIntForUser(
-                    mContext.getContentResolver(), Settings.System.SMART_PIXELS_ON_POWER_SAVE,
-                    0, mContext.getUserId()) != 0;
-            Log.i(TAG, "SmartPixels: SmartPixels on Power Save enabled - " + mSmartPixelsOnPowerSave);
-        }
-    }
-
-    private void disableSmartPixels() {
-        Log.i(TAG, "SmartPixels: Disable SmartPixels");
-        if (mSmartPixelsEnabled) {
-            Settings.System.putIntForUser(mContext.getContentResolver(),
-                    Settings.System.SMART_PIXELS_ENABLE,
-                    0, mContext.getUserId());
-        }
-        if (mSmartPixelsOnPowerSave) {
-            Settings.System.putIntForUser(mContext.getContentResolver(),
-                    Settings.System.SMART_PIXELS_ON_POWER_SAVE,
-                    0, mContext.getUserId());
-        }
-    }
-
-    private void enableSmartPixels() {
-        Log.i(TAG, "SmartPixels: Enable SmartPixels");
-        if (mSmartPixelsEnabled) {
-            Settings.System.putIntForUser(mContext.getContentResolver(),
-                    Settings.System.SMART_PIXELS_ENABLE,
-                    1, mContext.getUserId());
-        }
-        if (mSmartPixelsOnPowerSave) {
-            Settings.System.putIntForUser(mContext.getContentResolver(),
-                    Settings.System.SMART_PIXELS_ON_POWER_SAVE,
-                    1, mContext.getUserId());
-        }
-    }
-
-    private void maybeDisableNightMode() {
-        mNightDisplayActivated = mColorDisplayManager.isNightDisplayActivated();
-        if (mNightDisplayActivated) {
-            mColorDisplayManager.setNightDisplayActivated(false);
-        }
-    }
-
-    private void maybeRestoreNightMode() {
-        if (mNightDisplayActivated) {
-            mColorDisplayManager.setNightDisplayActivated(true);
         }
     }
 
@@ -1053,12 +991,15 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         mExecution.assertIsMainThread();
 
         if (mOverlay != null) {
+            // A finger still down on the pilfered gesture can go to the keeper.
+            final GestureKeeper keeper = mPointerPilfered && mGestureDown ? mGestureKeeper : null;
+            mGestureDown = false;
             // Reset the controller back to its starting state.
             final View oldView = mOverlay.getTouchOverlay();
             if (oldView != null) {
                 onFingerUp(mOverlay.getRequestId(), oldView);
             }
-            final boolean removed = mOverlay.hide();
+            final boolean removed = mOverlay.hide(keeper);
             mKeyguardViewManager.hideAlternateBouncer(
                     /* updateScrim */ true,
                     /* clearDismissAction */ false
@@ -1158,7 +1099,7 @@ public class UdfpsController implements DozeReceiver, Dumpable {
                 && Settings.Secure.getIntForUser(
                         mContext.getContentResolver(),
                         Settings.Secure.SCREEN_OFF_UNLOCK_UDFPS_ENABLED,
-                        mContext.getResources().getBoolean(R.bool.config_screen_off_udfps_default_on) ? 1 : 0,
+                        0,
                         mContext.getUserId()) != 0;
     }
 
@@ -1167,6 +1108,11 @@ public class UdfpsController implements DozeReceiver, Dumpable {
      */
     public void addCallback(Callback cb) {
         mCallbacks.add(cb);
+    }
+
+    /** Sets who may take the touch the overlay still holds when it hides. */
+    public void setGestureKeeper(@Nullable GestureKeeper keeper) {
+        mGestureKeeper = keeper;
     }
 
     /**
@@ -1267,12 +1213,6 @@ public class UdfpsController implements DozeReceiver, Dumpable {
                     + " current: " + mOverlay.getRequestId());
             return;
         }
-        if (mDisableSmartPixels) {
-            if (!mSmartPixelsFlag && (mSmartPixelsEnabled || mSmartPixelsOnPowerSave)) {
-                disableSmartPixels();
-            }
-            mSmartPixelsFlag = true;
-        }
         if (isOptical()) {
             mLatencyTracker.onActionStart(ACTION_UDFPS_ILLUMINATE);
         }
@@ -1342,14 +1282,6 @@ public class UdfpsController implements DozeReceiver, Dumpable {
         mExecution.assertIsMainThread();
         mActivePointerId = MotionEvent.INVALID_POINTER_ID;
         mAcquiredReceived = false;
-
-        if (mDisableSmartPixels) {
-            if (mSmartPixelsFlag && (mSmartPixelsEnabled || mSmartPixelsOnPowerSave)) {
-                enableSmartPixels();
-            }
-            mSmartPixelsFlag = false;
-        }
-
         if (mOnFingerDown) {
             mFingerprintManager.onPointerUp(requestId, mSensorProps.sensorId, pointerId, x,
                     y, minor, major, orientation, time, gestureStart, isAod);
@@ -1394,5 +1326,13 @@ public class UdfpsController implements DozeReceiver, Dumpable {
          * Called onFingerDown events.
          */
         void onFingerDown();
+    }
+
+    /** Takes the touch the overlay still holds when it hides. */
+    public interface GestureKeeper {
+        /**
+         * Returns true to keep {@code view}'s window, and its touch, until {@code release} runs.
+         */
+        boolean keep(@NonNull View view, @NonNull Runnable release);
     }
 }

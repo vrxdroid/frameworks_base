@@ -19,8 +19,6 @@ package com.android.keyguard;
 import static com.android.systemui.flags.Flags.LOCKSCREEN_ENABLE_LANDSCAPE;
 
 import android.hardware.input.InputManager;
-import android.os.UserHandle;
-import android.provider.Settings;
 import android.uilatencystats.UiLatencyStatsManager;
 import android.view.View;
 
@@ -37,6 +35,8 @@ import com.android.systemui.res.R;
 import com.android.systemui.statusbar.policy.DevicePostureController;
 import com.android.systemui.user.domain.interactor.SelectedUserInteractor;
 import com.android.systemui.util.wrapper.LockPatternCheckerWrapper;
+
+import lineageos.providers.LineageSettings;
 
 import java.time.Duration;
 import java.util.Optional;
@@ -109,19 +109,20 @@ public class KeyguardPinViewController
         mPasswordEntry.setUsePinShapes(true);
         updateAutoConfirmationState();
         mView.updatePinScrambling(
-                Settings.System.getIntForUser(getContext().getContentResolver(),
-                        Settings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0,
+                LineageSettings.System.getIntForUser(getContext().getContentResolver(),
+                        LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0,
                         mSelectedUserInteractor.getSelectedUserId()) == 1);
     }
 
     protected void onUserInput() {
         super.onUserInput();
-        updateAutoConfirmationState();
-        if (isAutoPinConfirmEnabledInSettings()
-                && mPasswordEntry.getText().length() == mPinLength
-                && mOkButton.getVisibility() == View.INVISIBLE) {
-            mUiEventLogger.log(PinBouncerUiEvent.ATTEMPT_UNLOCK_WITH_AUTO_CONFIRM_FEATURE);
-            verifyPasswordAndUnlock();
+        if (isAutoPinConfirmEnabledInSettings()) {
+            updateAutoConfirmationState();
+            if (mPasswordEntry.getText().length() == mPinLength
+                    && mOkButton.getVisibility() == View.INVISIBLE) {
+                mUiEventLogger.log(PinBouncerUiEvent.ATTEMPT_UNLOCK_WITH_AUTO_CONFIRM_FEATURE);
+                verifyPasswordAndUnlock();
+            }
         }
     }
 
@@ -135,8 +136,8 @@ public class KeyguardPinViewController
     public void startAppearAnimation() {
         super.startAppearAnimation();
         mView.updatePinScrambling(
-                Settings.System.getIntForUser(getContext().getContentResolver(),
-                        Settings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0,
+                LineageSettings.System.getIntForUser(getContext().getContentResolver(),
+                        LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0,
                         mSelectedUserInteractor.getSelectedUserId()) == 1);
     }
 
@@ -176,10 +177,12 @@ public class KeyguardPinViewController
      * Visibility changes are only for auto confirmation configuration.
      */
     private void updateBackSpaceVisibility() {
-        boolean hasPass = mPasswordEntry.getText().length() > 0;
-        mBackspaceKey.setTransparentMode(hasPass);
-        if (isAutoPinConfirmEnabledInSettings()) {
-            if (hasPass || mDisabledAutoConfirmation) {
+        boolean isAutoConfirmation = isAutoPinConfirmEnabledInSettings();
+        mBackspaceKey.setTransparentMode(/* isTransparentMode= */
+                isAutoConfirmation && !mDisabledAutoConfirmation);
+        if (isAutoConfirmation) {
+            if (mPasswordEntry.getText().length() > 0
+                    || mDisabledAutoConfirmation) {
                 mBackspaceKey.setVisibility(View.VISIBLE);
             } else {
                 mBackspaceKey.setVisibility(View.INVISIBLE);

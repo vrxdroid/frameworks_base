@@ -16,30 +16,45 @@
 
 package com.android.systemui.statusbar.policy;
 
+import com.android.internal.graphics.ColorUtils;
 import android.annotation.NonNull;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
+import android.database.ContentObserver;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.content.res.TypedArray;
 import android.graphics.Rect;
+import android.graphics.LinearGradient;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.Drawable;
 import android.icu.lang.UCharacter;
 import android.icu.text.DateTimePatternGenerator;
 import android.os.Bundle;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffXfermode;
 import android.os.Handler;
 import android.os.Parcelable;
 import android.os.SystemClock;
 import android.os.UserHandle;
-import android.provider.Settings;
 import android.text.Spannable;
 import android.text.SpannableStringBuilder;
+import android.text.TextPaint;
 import android.text.TextUtils;
 import android.text.format.DateFormat;
 import android.text.style.CharacterStyle;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.ImageSpan;
 import android.text.style.RelativeSizeSpan;
+import android.provider.Settings;
 import android.util.AttributeSet;
+import android.util.TypedValue;
 import android.view.ContextThemeWrapper;
 import android.view.Display;
 import android.widget.TextView;
@@ -54,8 +69,12 @@ import com.android.systemui.plugins.DarkIconDispatcher;
 import com.android.systemui.plugins.DarkIconDispatcher.DarkReceiver;
 import com.android.systemui.res.R;
 import com.android.systemui.settings.UserTracker;
+import com.android.systemui.statusbar.phone.ui.StatusBarIconController;
+import com.android.systemui.statusbar.pipeline.shared.ui.view.StatusBarIconColor;
 import com.android.systemui.tuner.TunerService;
 import com.android.systemui.tuner.TunerService.Tunable;
+
+import lineageos.providers.LineageSettings;
 
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -72,15 +91,16 @@ public class Clock extends TextView implements
         Tunable,
         DarkReceiver {
 
+    public static final String CLOCK_SECONDS = "clock_seconds";
+    public static final String STATUS_BAR_CLOCK_SIZE =
+            "system:" + Settings.System.STATUS_BAR_CLOCK_SIZE;
+    public static final String QS_HEADER_CLOCK_SIZE =
+            "system:" + Settings.System.QS_HEADER_CLOCK_SIZE;
     private static final String CLOCK_SUPER_PARCELABLE = "clock_super_parcelable";
     private static final String CURRENT_USER_ID = "current_user_id";
     private static final String SHOW_SECONDS = "show_seconds";
     private static final String VISIBILITY = "visibility";
 
-    public static final String STATUS_BAR_CLOCK_SECONDS =
-            "system:" + Settings.System.STATUS_BAR_CLOCK_SECONDS;
-    private static final String STATUS_BAR_AM_PM =
-            "system:" + Settings.System.STATUS_BAR_AM_PM;
     public static final String STATUS_BAR_CLOCK_DATE_DISPLAY =
             "system:" + Settings.System.STATUS_BAR_CLOCK_DATE_DISPLAY;
     public static final String STATUS_BAR_CLOCK_DATE_STYLE =
@@ -89,6 +109,23 @@ public class Clock extends TextView implements
             "system:" + Settings.System.STATUS_BAR_CLOCK_DATE_POSITION;
     public static final String STATUS_BAR_CLOCK_DATE_FORMAT =
             "system:" + Settings.System.STATUS_BAR_CLOCK_DATE_FORMAT;
+    public static final String STATUS_BAR_CLOCK_PERIOD_SEPARATOR =
+            "system:" + Settings.System.STATUS_BAR_CLOCK_PERIOD_SEPARATOR;
+    public static final String STATUS_BAR_CLOCK_BOLD =
+            "system:" + Settings.System.STATUS_BAR_CLOCK_BOLD;
+    /** RR clock looks: 0 default, 1 neon, 2 split, 3 RR mark, 4 mono, 5 pulse, 6 stacked,
+     *  7 ember, 8 glitch. */
+    public static final String STATUS_BAR_CLOCK_RR_STYLE = "system:status_bar_clock_rr_style";
+    private static final int RR_STYLE_NEON = 1;
+    private static final int RR_STYLE_SPLIT = 2;
+    private static final int RR_STYLE_MARK = 3;
+    private static final int RR_STYLE_MONO = 4;
+    private static final int RR_STYLE_PULSE = 5;
+    private static final int RR_STYLE_STACKED = 6;
+    private static final int RR_STYLE_EMBER = 7;
+    private static final int RR_STYLE_GLITCH = 8;
+    public static final int DUAL_STACK = 1;
+    public static final int DUAL_BIG_DAY = 2;
 
     private final UserTracker mUserTracker;
     private int mCurrentUserId;
@@ -119,13 +156,27 @@ public class Clock extends TextView implements
 
     private int mAmPmStyle = AM_PM_STYLE_GONE;
     private boolean mShowSeconds;
+    /** User clock sizes in sp; 0 keeps the stock size. */
+    private int mClockSize;
+    private int mClockSizeQsHeader;
+    private boolean mIsQsHeader;
+    /** Size the QS header text appearance last set, restored when the user size is 0. */
+    private float mQsHeaderDefaultSizePx;
+    private ContentObserver mContentObserver;
     private Handler mSecondsHandler;
     private int mClockDateDisplay = CLOCK_DATE_DISPLAY_GONE;
     private int mClockDateStyle = CLOCK_DATE_STYLE_REGULAR;
     private int mClockDatePosition;
     private String mClockDateFormat = null;
+    private boolean mPeriodHourMinuteSeparator;
+    private boolean mBoldStatusBarClock;
 
     private boolean mIsStatusBar;
+    private boolean useStaticColor = false;
+    private int lastDynamicColor = -1;
+
+    private boolean mMaskTextMode = false;
+    private final PorterDuffXfermode mDstOutXfermode = new PorterDuffXfermode(PorterDuff.Mode.DST_OUT);
 
     // Tracks config changes that will make the clock change dimensions
     private final InterestingConfigChanges mInterestingConfigChanges;
@@ -136,6 +187,34 @@ public class Clock extends TextView implements
      * Color to be set on this {@link TextView}, when wallpaperTextColor is <b>not</b> utilized.
      */
     private int mNonAdaptedColor;
+    private int mRrStyle;
+    private int mDual;
+    private int mDualGap;
+    private int mDayColor;
+    private final TextPaint mDayPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint mWeekPaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final TextPaint mTimePaint = new TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private final char[] mDigit = new char[1];
+    private String mDay = "";
+    private String mWeekday = "";
+    private float mDayWidth;
+    private float mStackWidth;
+    private float mDayGap;
+    private int mBigGap;
+    private float mDarkIntensity;
+    private boolean mPulseOn = true;
+    private float mGlitch = 1f;
+    private final Runnable mPulseTick = new Runnable() {
+        @Override
+        public void run() {
+            final Display display = getDisplay();
+            if (isShown() && (display == null || display.getState() == Display.STATE_ON)) {
+                mPulseOn = !mPulseOn;
+                updateClock(true);
+            }
+            postDelayed(this, 1000);
+        }
+    };
 
     private final BroadcastDispatcher mBroadcastDispatcher;
 
@@ -159,8 +238,19 @@ public class Clock extends TextView implements
                 R.styleable.Clock,
                 0, 0);
         try {
-            mAmPmStyle = Settings.System.getIntForUser(mContext.getContentResolver(),
-                    Settings.System.STATUS_BAR_AM_PM, AM_PM_STYLE_GONE, UserHandle.USER_CURRENT);
+            mAmPmStyle = readClockAmPm(context);
+            mContentObserver = new ContentObserver(null) {
+                @Override
+                public void onChange(boolean selfChange) {
+                    mAmPmStyle = readClockAmPm(context);
+                    // Force refresh of dependent variables.
+                    mContentDescriptionFormatString = "";
+                    mDateTimePatternGenerator = null;
+                    context.getMainExecutor().execute(() -> {
+                        updateClock(true);
+                    });
+                }
+            };
             mIsStatusBar = a.getBoolean(R.styleable.Clock_isStatusBar, mIsStatusBar);
             mNonAdaptedColor = getCurrentTextColor();
         } finally {
@@ -221,13 +311,15 @@ public class Clock extends TextView implements
             // The receiver will return immediately if the view does not have a Handler yet.
             mBroadcastDispatcher.registerReceiverWithHandler(mIntentReceiver, filter,
                     Dependency.get(Dependency.TIME_TICK_HANDLER), UserHandle.ALL);
-            Dependency.get(TunerService.class).addTunable(this,
-                    STATUS_BAR_CLOCK_SECONDS,
-                    STATUS_BAR_AM_PM,
-                    STATUS_BAR_CLOCK_DATE_DISPLAY,
-                    STATUS_BAR_CLOCK_DATE_STYLE,
-                    STATUS_BAR_CLOCK_DATE_POSITION,
-                    STATUS_BAR_CLOCK_DATE_FORMAT);
+            Dependency.get(TunerService.class).addTunable(this, CLOCK_SECONDS,
+                    StatusBarIconController.ICON_HIDE_LIST, STATUS_BAR_CLOCK_SIZE,
+                    QS_HEADER_CLOCK_SIZE, STATUS_BAR_CLOCK_DATE_DISPLAY,
+                    STATUS_BAR_CLOCK_DATE_STYLE, STATUS_BAR_CLOCK_DATE_POSITION,
+                    STATUS_BAR_CLOCK_DATE_FORMAT, STATUS_BAR_CLOCK_PERIOD_SEPARATOR,
+                    STATUS_BAR_CLOCK_BOLD, STATUS_BAR_CLOCK_RR_STYLE);
+            mContext.getContentResolver().registerContentObserver(
+                    LineageSettings.System.getUriFor(LineageSettings.System.STATUS_BAR_AM_PM),
+                    false, mContentObserver);
             mUserTracker.addCallback(mUserChangedCallback, mContext.getMainExecutor());
             mCurrentUserId = mUserTracker.getUserId();
         }
@@ -240,11 +332,13 @@ public class Clock extends TextView implements
         // Make sure we update to the current time
         updateClock();
         updateShowSeconds();
+        applyBoldClockStyle();
     }
 
     @Override
     protected void onDetachedFromWindow() {
         super.onDetachedFromWindow();
+        removeCallbacks(mPulseTick);
         if (mScreenReceiverRegistered) {
             mScreenReceiverRegistered = false;
             mBroadcastDispatcher.unregisterReceiver(mScreenReceiver);
@@ -256,6 +350,7 @@ public class Clock extends TextView implements
         if (mAttached) {
             mBroadcastDispatcher.unregisterReceiver(mIntentReceiver);
             mAttached = false;
+            mContext.getContentResolver().unregisterContentObserver(mContentObserver);
             Dependency.get(TunerService.class).removeTunable(this);
             mUserTracker.removeCallback(mUserChangedCallback);
         }
@@ -290,6 +385,7 @@ public class Clock extends TextView implements
                         // Force refresh of dependent variables.
                         mContentDescriptionFormatString = "";
                         mDateTimePatternGenerator = null;
+                        applyBoldClockStyle();
                     }
                 });
             }
@@ -300,7 +396,11 @@ public class Clock extends TextView implements
     final void updateClock(boolean forceTextUpdate) {
         if (mDemoMode || mCalendar == null) return;
         mCalendar.setTimeInMillis(System.currentTimeMillis());
-        CharSequence smallTime = getSmallTime();
+        if (mDual == DUAL_BIG_DAY) updateBigDay();
+        CharSequence smallTime = rrStyled(getSmallTime());
+        if (mRrStyle == RR_STYLE_GLITCH && !TextUtils.equals(smallTime, getText())) {
+            twitch();
+        }
         // Setting text actually triggers a layout pass (because the text view is set to
         // wrap_content width and TextView always relayouts for this). Avoid needless
         // relayout if the text didn't actually change.
@@ -316,51 +416,426 @@ public class Clock extends TextView implements
 
     @Override
     public void onTuningChanged(String key, String newValue) {
-        switch (key) {
-            case STATUS_BAR_CLOCK_SECONDS:
-                mShowSeconds =
-                        TunerService.parseIntegerSwitch(newValue, false);
-                updateShowSeconds();
-                break;
-            case STATUS_BAR_AM_PM:
-                mAmPmStyle =
-                        TunerService.parseInteger(newValue, AM_PM_STYLE_GONE);
-                break;
-            case STATUS_BAR_CLOCK_DATE_DISPLAY:
-                mClockDateDisplay =
-                        TunerService.parseInteger(newValue, CLOCK_DATE_DISPLAY_GONE);
-                break;
-            case STATUS_BAR_CLOCK_DATE_STYLE:
-                mClockDateStyle =
-                        TunerService.parseInteger(newValue, CLOCK_DATE_STYLE_REGULAR);
-                break;
-            case STATUS_BAR_CLOCK_DATE_POSITION:
-                mClockDatePosition =
-                        TunerService.parseInteger(newValue, STYLE_DATE_LEFT);
-                break;
-            case STATUS_BAR_CLOCK_DATE_FORMAT:
-                mClockDateFormat = newValue;
-                break;
-            default:
-                break;
+        if (CLOCK_SECONDS.equals(key)) {
+            mShowSeconds = TunerService.parseIntegerSwitch(newValue, false);
+            updateShowSeconds();
+        } else if (STATUS_BAR_CLOCK_SIZE.equals(key)) {
+            mClockSize = parseSize(newValue);
+            updateClockSize();
+        } else if (QS_HEADER_CLOCK_SIZE.equals(key)) {
+            mClockSizeQsHeader = parseSize(newValue);
+            updateClockSize();
+        } else {
+            switch (key) {
+                case STATUS_BAR_CLOCK_DATE_DISPLAY:
+                    mClockDateDisplay =
+                            TunerService.parseInteger(newValue, CLOCK_DATE_DISPLAY_GONE);
+                    break;
+                case STATUS_BAR_CLOCK_DATE_STYLE:
+                    mClockDateStyle =
+                            TunerService.parseInteger(newValue, CLOCK_DATE_STYLE_REGULAR);
+                    break;
+                case STATUS_BAR_CLOCK_DATE_POSITION:
+                    mClockDatePosition =
+                            TunerService.parseInteger(newValue, STYLE_DATE_LEFT);
+                    break;
+                case STATUS_BAR_CLOCK_DATE_FORMAT:
+                    mClockDateFormat = newValue;
+                    break;
+                case STATUS_BAR_CLOCK_PERIOD_SEPARATOR:
+                    mPeriodHourMinuteSeparator =
+                            TunerService.parseIntegerSwitch(newValue, false);
+                    break;
+                case STATUS_BAR_CLOCK_BOLD:
+                    mBoldStatusBarClock =
+                            TunerService.parseIntegerSwitch(newValue, false);
+                    applyBoldClockStyle();
+                    break;
+                case STATUS_BAR_CLOCK_RR_STYLE:
+                    mRrStyle = TunerService.parseInteger(newValue, 0);
+                    applyRrStyle();
+                    break;
+                default:
+                    return;
+            }
+            // Force refresh of dependent variables.
+            mContentDescriptionFormatString = "";
+            mDateTimePatternGenerator = null;
+            updateClock(true);
         }
-        // Force refresh of dependent variables.
-        mContentDescriptionFormatString = "";
-        mDateTimePatternGenerator = null;
-        updateClock(true);
+    }
+
+    /** Marks this as the QS header clock, which follows {@link #QS_HEADER_CLOCK_SIZE}. */
+    public void setQsHeader(boolean qsHeader) {
+        mIsQsHeader = qsHeader;
+        updateClockSize();
+        if (mRrStyle != 0) applyRrStyle();
+    }
+
+    /** The QS header re-applied its text appearance: keep that as the stock size. */
+    public void onTextAppearanceApplied() {
+        mQsHeaderDefaultSizePx = getTextSize();
+        updateClockSize();
+    }
+
+    private static int parseSize(String value) {
+        try {
+            return value == null ? 0 : Integer.parseInt(value);
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    private void updateClockSize() {
+        final int sizeSp = mIsQsHeader ? mClockSizeQsHeader : mClockSize;
+        if (sizeSp > 0) {
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        } else if (!mIsQsHeader) {
+            FontSizeUtils.updateFontSize(this, R.dimen.status_bar_clock_size);
+        } else if (mQsHeaderDefaultSizePx > 0) {
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, mQsHeaderDefaultSizePx);
+        }
+    }
+
+    private void applyBoldClockStyle() {
+        if (!mIsStatusBar) {
+            return;
+        }
+        Typeface tf = getTypeface();
+        if (tf == null) {
+            tf = Typeface.DEFAULT;
+        }
+        final int base = tf.getStyle() & ~Typeface.BOLD;
+        final int target = mBoldStatusBarClock ? (base | Typeface.BOLD) : base;
+        if (tf.getStyle() != target) {
+            setTypeface(Typeface.create(tf, target));
+        }
     }
 
     @Override
     public void onDarkChanged(ArrayList<Rect> areas, float darkIntensity, int tint) {
-        mNonAdaptedColor = DarkIconDispatcher.getTint(areas, this, tint);
-        setTextColor(mNonAdaptedColor);
+        mNonAdaptedColor = StatusBarIconColor.get().tint(mIsQsHeader
+                ? StatusBarIconColor.CLOCK | StatusBarIconColor.SHADE_HEADER
+                : StatusBarIconColor.CLOCK, DarkIconDispatcher.getTint(areas, this, tint));
+        lastDynamicColor = mNonAdaptedColor;
+        mDarkIntensity = darkIntensity;
+        if (useStaticColor) return;
+        setTextColor(lastDynamicColor);
+        if (mRrStyle != 0) applyRrStyle();
+    }
+
+    private int rrAccent() {
+        return mContext.getColor(mDarkIntensity > 0.5f
+                ? android.R.color.system_accent1_600 : android.R.color.system_accent1_300);
+    }
+
+    /** Paint side of the RR looks; the text side is in rrStyled(). */
+    private void applyRrStyle() {
+        final float density = getResources().getDisplayMetrics().density;
+        final int accent = rrAccent();
+        final boolean light = mDarkIntensity > 0.5f;
+        if (mRrStyle == RR_STYLE_NEON) {
+            setShadowLayer((light ? 2 : 6) * density, 0, 0,
+                    light ? ColorUtils.setAlphaComponent(accent, 0x70) : accent);
+            if (!useStaticColor) {
+                setTextColor(ColorUtils.blendARGB(accent, light ? Color.BLACK : Color.WHITE,
+                        light ? 0.2f : 0.45f));
+            }
+        } else {
+            setShadowLayer(0, 0, 0, Color.TRANSPARENT);
+            if (!useStaticColor && lastDynamicColor != -1) setTextColor(lastDynamicColor);
+        }
+        if (mRrStyle == RR_STYLE_MONO) {
+            setTypeface(Typeface.create(Typeface.MONOSPACE, Typeface.BOLD));
+        } else if (getTypeface() != null && getTypeface().equals(
+                Typeface.create(Typeface.MONOSPACE, Typeface.BOLD))) {
+            setTypeface(Typeface.DEFAULT);
+            applyBoldClockStyle();
+        }
+        applyStack();
+        removeCallbacks(mPulseTick);
+        mPulseOn = true;
+        if (mRrStyle == RR_STYLE_PULSE && mAttached) postDelayed(mPulseTick, 1000);
+        updateEmberShader();
+        updateClock(true);
+        invalidate();
+    }
+
+    public void setDual(int dual, int gap, int dayColor) {
+        if (mDual == dual && mDualGap == gap && mDayColor == dayColor) return;
+        mDual = dual;
+        mDualGap = gap;
+        mDayColor = dayColor;
+        applyStack();
+        updateClock(true);
+        requestLayout();
+        invalidate();
+    }
+
+    public boolean isBigDay() {
+        return mDual == DUAL_BIG_DAY;
+    }
+
+    private void updateBigDay() {
+        final String day = DateFormat.format("dd", mCalendar).toString();
+        final String weekday = DateFormat.format("EEE", mCalendar).toString();
+        if (day.equals(mDay) && weekday.equals(mWeekday)) return;
+        mDay = day;
+        mWeekday = weekday;
+        requestLayout();
+    }
+
+    private void measureBigDay(int avail) {
+        final float density = getResources().getDisplayMetrics().density;
+        final TextPaint base = getPaint();
+        final float clock = base.getTextSize();
+        final Typeface face = base.getTypeface() != null ? base.getTypeface() : Typeface.DEFAULT;
+        final int weight = face.getWeight();
+        final int slack = Math.max(0, avail - 2 * getResources().getDimensionPixelSize(
+                com.android.internal.R.dimen.status_bar_system_icon_size));
+        mBigGap = Math.max(-slack, Math.min(mDualGap, slack));
+        final float rows = (avail + mBigGap) / 2f;
+        mDayPaint.set(base);
+        mDayPaint.setTextSize(Math.max(21 * density,
+                Math.min(36 * density, (rows + clock * 0.96f) * 1.15f)));
+        mDayPaint.setTypeface(Typeface.create(face,
+                Math.max(300, Math.min(500, weight - 50)), face.isItalic()));
+        mDayPaint.setLetterSpacing(-0.04f);
+        mDayPaint.setTextAlign(Paint.Align.CENTER);
+        mWeekPaint.set(base);
+        mWeekPaint.setTextSize(Math.max(8.5f * density, Math.min(19 * density, clock * 0.9f)));
+        mWeekPaint.setTypeface(Typeface.create(face,
+                Math.max(400, Math.min(600, weight)), face.isItalic()));
+        mWeekPaint.setLetterSpacing(-0.01f);
+        mWeekPaint.setTextAlign(Paint.Align.CENTER);
+        mTimePaint.set(base);
+        mTimePaint.setTextAlign(Paint.Align.CENTER);
+        mDayWidth = steadyWidth(mDayPaint, mDay);
+        mStackWidth = Math.max(steadyWidth(mWeekPaint, mWeekday),
+                steadyWidth(mTimePaint, getText()));
+        mDayGap = 5.5f * density;
+    }
+
+    private float steadyWidth(Paint paint, CharSequence text) {
+        char widest = '0';
+        float most = -1;
+        for (char d = '0'; d <= '9'; d++) {
+            mDigit[0] = d;
+            final float w = paint.measureText(mDigit, 0, 1);
+            if (w > most) {
+                most = w;
+                widest = d;
+            }
+        }
+        final char[] chars = new char[text.length()];
+        TextUtils.getChars(text, 0, chars.length, chars, 0);
+        for (int i = 0; i < chars.length; i++) {
+            if (chars[i] >= '0' && chars[i] <= '9') chars[i] = widest;
+        }
+        return paint.measureText(chars, 0, chars.length);
+    }
+
+    private void drawBigDay(Canvas canvas) {
+        final int color = getCurrentTextColor();
+        final float top = getPaddingTop();
+        final float avail = getHeight() - top - getPaddingBottom();
+        final float row = (avail - mBigGap) / 2f;
+        final boolean rtl = isLayoutRtl();
+        final float start = rtl ? getWidth() - getPaddingRight() : getPaddingLeft();
+        final float dayX = rtl ? start - mDayWidth / 2f : start + mDayWidth / 2f;
+        final float stackX = rtl ? start - mDayWidth - mDayGap - mStackWidth / 2f
+                : start + mDayWidth + mDayGap + mStackWidth / 2f;
+        final PorterDuffXfermode mode = mMaskTextMode ? mDstOutXfermode : null;
+        mDayPaint.setXfermode(mode);
+        mWeekPaint.setXfermode(mode);
+        mTimePaint.setXfermode(mode);
+        mDayPaint.setColor(mMaskTextMode ? Color.WHITE : mDayColor == 0 ? rrAccent()
+                : mDayColor == 1 ? withAlpha(color, 190) : color);
+        mWeekPaint.setColor(mMaskTextMode ? Color.WHITE : withAlpha(color, 245));
+        mTimePaint.setColor(mMaskTextMode ? Color.WHITE : color);
+        canvas.drawText(mDay, dayX, middle(mDayPaint, top + avail / 2f), mDayPaint);
+        canvas.drawText(mWeekday, stackX, middle(mWeekPaint, top + row / 2f), mWeekPaint);
+        final CharSequence time = getText();
+        canvas.drawText(time, 0, time.length(), stackX,
+                middle(mTimePaint, top + row + mBigGap + row / 2f), mTimePaint);
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return ColorUtils.setAlphaComponent(color, Color.alpha(color) * alpha / 255);
+    }
+
+    private static float middle(Paint paint, float center) {
+        return center - (paint.ascent() + paint.descent()) / 2f;
+    }
+
+    @Override
+    protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+        if (mDual != DUAL_BIG_DAY) {
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+            return;
+        }
+        final int height = MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.UNSPECIFIED
+                ? getSuggestedMinimumHeight() : MeasureSpec.getSize(heightMeasureSpec);
+        measureBigDay(height - getPaddingTop() - getPaddingBottom());
+        final int width = getPaddingLeft() + getPaddingRight()
+                + (int) Math.ceil(mDayWidth + mDayGap + mStackWidth);
+        setMeasuredDimension(resolveSize(width, widthMeasureSpec), height);
+    }
+
+    private boolean stacked() {
+        return !mIsQsHeader && (mRrStyle == RR_STYLE_STACKED || mDual == DUAL_STACK);
+    }
+
+    private void applyStack() {
+        final boolean stacked = stacked();
+        setSingleLine(!stacked);
+        if (stacked) {
+            setMaxLines(2);
+            setLineSpacing(mDual == DUAL_STACK ? mDualGap : 0, 0.82f);
+        } else {
+            setLineSpacing(0, 1f);
+        }
+    }
+
+    private void updateEmberShader() {
+        if (mRrStyle == RR_STYLE_EMBER && getWidth() > 0) {
+            getPaint().setShader(new LinearGradient(0, 0, getWidth(), 0,
+                    0xFFFF003F, 0xFFFF7A1A, Shader.TileMode.CLAMP));
+        } else {
+            getPaint().setShader(null);
+        }
+    }
+
+    @Override
+    protected void onSizeChanged(int w, int h, int oldw, int oldh) {
+        super.onSizeChanged(w, h, oldw, oldh);
+        updateEmberShader();
+    }
+
+    /** Text side of the RR looks. */
+    private CharSequence rrStyled(CharSequence time) {
+        if ((mRrStyle == 0 && mDual != DUAL_STACK) || mDual == DUAL_BIG_DAY || time == null
+                || time.length() == 0) {
+            return time;
+        }
+        final int accent = rrAccent();
+        final SpannableStringBuilder text = new SpannableStringBuilder(time);
+        int colon = TextUtils.indexOf(time, ':');
+        if (colon < 0) colon = TextUtils.indexOf(time, '.');
+        switch (mRrStyle) {
+            case RR_STYLE_SPLIT:
+                if (colon > 0) {
+                    text.setSpan(new ForegroundColorSpan(accent), 0, colon,
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                break;
+            case RR_STYLE_PULSE:
+                if (colon >= 0) {
+                    text.setSpan(new ForegroundColorSpan(mPulseOn ? accent
+                            : ColorUtils.setAlphaComponent(accent, 0x30)), colon, colon + 1,
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                break;
+            case RR_STYLE_MARK:
+                final Drawable mark = mContext.getDrawable(R.drawable.rr_clock_mark);
+                if (mark != null) {
+                    mark.setTint(accent);
+                    final int h = Math.round(getTextSize() * 0.72f);
+                    mark.setBounds(0, 0, Math.round(h * 715.3f / 522.7f), h);
+                    text.insert(0, "\u200b ");
+                    text.setSpan(new ImageSpan(mark, ImageSpan.ALIGN_CENTER), 0, 1,
+                            Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+                break;
+        }
+        if (stacked()) {
+            final CharSequence date = DateFormat.format("EEE d", mCalendar);
+            final int start = text.length() + 1;
+            text.append('\n').append(date);
+            text.setSpan(new RelativeSizeSpan(0.62f), start, text.length(),
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return text;
+    }
+
+    private void twitch() {
+        mGlitch = 3f;
+        invalidate();
+        postDelayed(() -> {
+            mGlitch = 1f;
+            invalidate();
+        }, 300);
     }
 
     // Update text color based when shade scrim changes color.
     public void onColorsChanged(boolean lightTheme) {
         final Context context = new ContextThemeWrapper(mContext,
                 lightTheme ? R.style.Theme_SystemUI_LightWallpaper : R.style.Theme_SystemUI);
-        setTextColor(Utils.getColorAttrDefaultColor(context, R.attr.wallpaperTextColor));
+        lastDynamicColor = Utils.getColorAttrDefaultColor(context, R.attr.wallpaperTextColor);
+        if (useStaticColor) return;
+        setTextColor(lastDynamicColor);
+    }
+
+    public void setStaticColor(boolean enable) {
+        if (useStaticColor == enable) return;
+        useStaticColor = enable;
+        if (useStaticColor) return;
+        if (lastDynamicColor != -1) setTextColor(lastDynamicColor);
+        if (mRrStyle != 0) applyRrStyle();
+    }
+
+    public void setMaskTextMode(boolean enabled) {
+        if (mMaskTextMode == enabled) return;
+        mMaskTextMode = enabled;
+        if (enabled) {
+            setLayerType(LAYER_TYPE_SOFTWARE, null);
+        } else {
+            getPaint().setXfermode(null);
+            setLayerType(LAYER_TYPE_NONE, null);
+        }
+        invalidate();
+    }
+
+    public boolean isMaskTextMode() {
+        return mMaskTextMode;
+    }
+
+    @Override
+    protected void onDraw(Canvas canvas) {
+        if (mDual == DUAL_BIG_DAY) {
+            drawBigDay(canvas);
+            return;
+        }
+        if (!mMaskTextMode && mRrStyle == RR_STYLE_GLITCH && getLayout() != null) {
+            // Red and cyan copies either side, then the clock itself.
+            final float offset = 1.5f * mGlitch * getResources().getDisplayMetrics().density;
+            final int saved = getPaint().getColor();
+            for (int i = 0; i < 2; i++) {
+                canvas.save();
+                canvas.translate(getTotalPaddingLeft() + (i == 0 ? -offset : offset),
+                        getTotalPaddingTop());
+                getPaint().setColor(i == 0 ? 0xB3FF003F : 0xB333E1FF);
+                getLayout().draw(canvas);
+                canvas.restore();
+            }
+            getPaint().setColor(saved);
+        }
+        if (!mMaskTextMode) {
+            super.onDraw(canvas);
+            return;
+        }
+
+        final int savedColor = getPaint().getColor();
+        final int savedAlpha = getPaint().getAlpha();
+
+        getPaint().setColor(Color.WHITE);
+        getPaint().setXfermode(mDstOutXfermode);
+
+        super.onDraw(canvas);
+
+        getPaint().setXfermode(null);
+        getPaint().setColor(savedColor);
+        getPaint().setAlpha(savedAlpha);
     }
 
     public void onDensityOrFontScaleChanged() {
@@ -378,7 +853,7 @@ public class Clock extends TextView implements
     }
 
     private void reloadDimens() {
-        FontSizeUtils.updateFontSize(this, R.dimen.status_bar_clock_size);
+        updateClockSize();
 
         if (mShouldApplyPadding) {
             // Note: The padding for the clock in the shade is controlled by ShadeHeaderController
@@ -391,6 +866,7 @@ public class Clock extends TextView implements
                             R.dimen.status_bar_clock_end_padding),
                     0);
         }
+        applyBoldClockStyle();
     }
 
 
@@ -402,6 +878,12 @@ public class Clock extends TextView implements
         if (shouldReloadDimensions) {
             reloadDimens();
         }
+    }
+
+    private int readClockAmPm(Context context) {
+        return LineageSettings.System.getIntForUser(
+                context.getContentResolver(), LineageSettings.System.STATUS_BAR_AM_PM,
+                AM_PM_STYLE_GONE, UserHandle.USER_CURRENT);
     }
 
     private void updateShowSeconds() {
@@ -418,6 +900,7 @@ public class Clock extends TextView implements
                 filter.addAction(Intent.ACTION_SCREEN_ON);
                 mBroadcastDispatcher.registerReceiver(mScreenReceiver, filter);
             }
+            setFontFeatureSettings("tnum");
         } else {
             if (mSecondsHandler != null) {
                 mScreenReceiverRegistered = false;
@@ -426,6 +909,7 @@ public class Clock extends TextView implements
                 mSecondsHandler = null;
                 updateClock();
             }
+            setFontFeatureSettings(null);
         }
     }
 
@@ -485,10 +969,11 @@ public class Clock extends TextView implements
         CharSequence dateString = null;
 
         String result = "";
-        String timeResult = mClockFormat.format(mCalendar.getTime());
+        String timeResult = applyPeriodToFormattedTimeIfNeeded(
+                mClockFormat.format(mCalendar.getTime()));
         String dateResult = "";
 
-        if (mIsStatusBar && mClockDateDisplay != CLOCK_DATE_DISPLAY_GONE) {
+        if (mIsStatusBar && mClockDateDisplay != CLOCK_DATE_DISPLAY_GONE && mDual == 0) {
             Date now = new Date();
 
             if (mClockDateFormat == null || mClockDateFormat.isEmpty()) {
@@ -551,6 +1036,13 @@ public class Clock extends TextView implements
         }
 
         return formatted;
+    }
+
+    private String applyPeriodToFormattedTimeIfNeeded(String time) {
+        if (!mPeriodHourMinuteSeparator) {
+            return time;
+        }
+        return time.replace(':', '.').replace('\uFF1A', '.');
     }
 
     private boolean mDemoMode;
