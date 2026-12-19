@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resurrection Remix 17 framework config needed by its SystemUI (only what VoltageOS does not define already). -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <java-symbol type="integer" name="config_chargingFastWatts" />
+    <java-symbol type="integer" name="config_chargingMaxWatts" />
+    <java-symbol type="string" name="config_chargingMaxLabel" />
+    <!-- Valid range of the display white balance color temperature sensor -->
+    <java-symbol type="array" name="config_displayWhiteBalanceColorTemperatureSensorValidRange" />
+    <java-symbol type="string" name="config_bypassChargingPath" />
+    <java-symbol type="string" name="config_bypassChargingOnValue" />
+    <java-symbol type="string" name="config_bypassChargingOffValue" />
+    <java-symbol type="bool" name="config_gameOverdriveSupported" />
+  <java-symbol type="bool" name="config_supportsBackgroundMusicRecognition" />
+</resources>

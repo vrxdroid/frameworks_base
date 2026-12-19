@@ -8415,6 +8415,241 @@ public final class Settings {
             return isCallingPackageAllowedToWriteSettings(context, Process.myUid(),
                     context.getOpPackageName(), false);
         }
+
+        // Resurrection Remix 17 (SystemUI port)
+        /**
+         * @hide
+         */
+        public static final String CHARGING_ANIMATION_ENABLED = "charging_animation_enabled";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_ANIMATION_STYLE = "charging_animation_style";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_ARC_COUNT = "charging_arc_count";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_COLOR_MODE = "charging_color_mode";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_GLOW_INTENSITY = "charging_glow_intensity";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_IMAGE_FLOW_OPACITY = "charging_image_flow_opacity";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_IMAGE_FLOW_STRENGTH = "charging_image_flow_strength";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_IMAGE_FLOW_STYLE = "charging_image_flow_style";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_RIPPLE_OPACITY = "charging_ripple_opacity";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_SHOW_ON_AOD = "charging_show_on_aod";
+        /**
+         * @hide
+         */
+        public static final String CHARGING_SHOW_ON_LOCKSCREEN = "charging_show_on_lockscreen";
+        /**
+         * Edge light animation effect type
+         * @hide
+         */
+        public static final String EDGE_LIGHT_ANIMATION_EFFECT = "edge_light_animation_effect";
+        /**
+         * Color mode of edge light
+         * @hide
+         */
+        public static final String EDGE_LIGHT_COLOR_MODE = "edge_light_color_mode";
+        /**
+         * Custom color (hex value) for edge light
+         * @hide
+         */
+        public static final String EDGE_LIGHT_CUSTOM_COLOR = "edge_light_custom_color";
+        /**
+         * Whether edge light is enabled
+         * @hide
+         */
+        public static final String EDGE_LIGHT_ENABLED = "edge_light_enabled";
+        /**
+         * Edge light glow intensity
+         * @hide
+         */
+        public static final String EDGE_LIGHT_INTENSITY = "edge_light_intensity";
+        /**
+         * Pulse count for edge light
+         * @hide
+         */
+        public static final String EDGE_LIGHT_PULSE_COUNT = "edge_light_pulse_count";
+        /** 
+         * Edge light glow spread
+         * @hide 
+        */
+        public static final String EDGE_LIGHT_SPREAD = "edge_light_spread";
+        /**
+         * Stroke width for edge light
+         * @hide
+         */
+        public static final String EDGE_LIGHT_STROKE_WIDTH = "edge_light_stroke_width";
+        /**
+         * Edge light style
+         * @hide
+         */
+        public static final String EDGE_LIGHT_STYLE = "edge_light_style";
+        /**
+         * What unlocking shows: 0 the last app, 1 the home screen after a PIN, pattern or
+         * password, 2 the home screen after any unlock
+         * @hide
+         */
+        public static final String LOCKSCREEN_UNLOCK_TO_HOME = "lockscreen_unlock_to_home";
+        /**
+         * Whether notifications show the app's icon instead of its small icon. 0 off, 1 on.
+         * @hide
+         */
+        public static final String NOTIFICATION_USE_APP_ICONS = "notification_use_app_icons";
+        /**
+         * QS header clock font size in sp, 0 for the stock size
+         * @hide
+         */
+        public static final String QS_HEADER_CLOCK_SIZE = "qs_header_clock_size";
+        /**
+         * Defines the screen-off animation to display.
+         * 0 = Fade (stock ColorFade behaviour, default)
+         * 1 = CRT (ElectronBeam)
+         * 2 = Scale (ElectronBeam)
+         * 3 = Iris (ElectronBeam)
+         * 4 = Desaturate (ElectronBeam)
+         * 5 = Shutter (ElectronBeam)
+         * 6 = Blackhole (ElectronBeam)
+         * @hide
+         */
+        public static final String SCREEN_OFF_ANIMATION = "screen_off_animation";
+        /**
+         * Status bar battery size in percent, 0 for the stock size
+         * @hide
+         */
+        public static final String STATUS_BAR_BATTERY_ICON_SIZE = "status_bar_battery_icon_size";
+        /**
+         * Use bold typeface for the status bar clock.
+         * @hide
+         */
+        public static final String STATUS_BAR_CLOCK_BOLD = "status_bar_clock_bold";
+        /**
+         * Statusbar clock background
+         * 0 - hide accented chip  (default)
+         * 1 - show accented chip
+         * @hide
+         */
+        public static final String STATUSBAR_CLOCK_CHIP = "statusbar_clock_chip";
+        /**
+         * Clock chip custom gradient – angle
+         * @hide
+         */
+        public static final String STATUSBAR_CLOCK_CHIP_GRADIENT_ANGLE = "statusbar_clock_chip_gradient_angle";
+        /**
+         * Clock chip custom gradient – end
+         * @hide
+         */
+        public static final String STATUSBAR_CLOCK_CHIP_GRADIENT_END_COLOR = "statusbar_clock_chip_gradient_end_color";
+        /**
+         * Clock chip custom gradient – angle
+         * @hide
+         */
+        public static final String STATUSBAR_CLOCK_CHIP_GRADIENT_MASK_TEXT = "statusbar_clock_chip_gradient_mask_text";
+        /**
+         * Clock chip custom gradient – start
+         * @hide
+         */
+        public static final String STATUSBAR_CLOCK_CHIP_GRADIENT_START_COLOR = "statusbar_clock_chip_gradient_start_color";
+        /**
+         * Replace colon with period in for the time.
+         * @hide
+         */
+        public static final String STATUS_BAR_CLOCK_PERIOD_SEPARATOR =
+                "status_bar_clock_period_separator";
+        /**
+         * Status bar clock font size in sp, 0 for the stock size
+         * @hide
+         */
+        public static final String STATUS_BAR_CLOCK_SIZE = "status_bar_clock_size";
+        /**
+         * Whether the quick settings header image is enabled. 0 off, 1 on.
+         * @hide
+         */
+        public static final String STATUS_BAR_CUSTOM_HEADER = "status_bar_custom_header";
+        /**
+         * Header image height in dp. Evolution uses 100 through 200, default 142.
+         * @hide
+         */
+        public static final String STATUS_BAR_CUSTOM_HEADER_HEIGHT =
+                "status_bar_custom_header_height";
+        /**
+         * Static header image, as package/resource, chosen by OmniStyle.
+         * @hide
+         */
+        public static final String STATUS_BAR_CUSTOM_HEADER_IMAGE =
+                "status_bar_custom_header_image";
+        /**
+         * Current header provider: "daylight", "static", or "file".
+         * @hide
+         */
+        public static final String STATUS_BAR_CUSTOM_HEADER_PROVIDER =
+                "status_bar_custom_header_provider";
+        /**
+         * Header image shadow, 0 for none through 200.
+         * @hide
+         */
+        public static final String STATUS_BAR_CUSTOM_HEADER_SHADOW =
+                "status_bar_custom_header_shadow";
+        /**
+         * Daylight header pack, as a package name or package/class.
+         * @hide
+         */
+        public static final String STATUS_BAR_DAYLIGHT_HEADER_PACK =
+                "status_bar_daylight_header_pack";
+        /**
+         * @hide
+         */
+        public static final String STATUSBAR_EXTRA_PADDING_END = "statusbar_extra_padding_end";
+        /**
+         * @hide
+         */
+        public static final String STATUSBAR_EXTRA_PADDING_START = "statusbar_extra_padding_start";
+        /**
+         * @hide
+         */
+        public static final String STATUSBAR_EXTRA_PADDING_TOP = "statusbar_extra_padding_top";
+        /**
+         * File header image URI chosen by OmniStyle.
+         * @hide
+         */
+        public static final String STATUS_BAR_FILE_HEADER_IMAGE = "status_bar_file_header_image";
+        /**
+         * Status bar mobile signal icon size in percent, 0 for the stock size
+         * @hide
+         */
+        public static final String STATUS_BAR_SIGNAL_ICON_SIZE = "status_bar_signal_icon_size";
+        /**
+         * Status bar Wi-Fi icon size in percent, 0 for the stock size
+         * @hide
+         */
+        public static final String STATUS_BAR_WIFI_ICON_SIZE = "status_bar_wifi_icon_size";
+        /**
+         * Dual statusbar mod
+         *
+         * @hide
+         */
+        public static final String USE_DUAL_STATUSBAR_MOD = "use_dual_statusbar_mod";
     }
 
     /**
@@ -15798,6 +16033,142 @@ public final class Settings {
          * @hide
          */
         public static final String SPOOF_TRICKYSTORE_PATCH = "spoof_trickystore_patch";
+
+        // Resurrection Remix 17 (SystemUI port)
+        /**
+         * Whether to vibrate for the dt2w gesture
+         * @hide
+         */
+        public static final String DOZE_DOUBLE_TAP_GESTURE_VIBRATE = "doze_double_tap_gesture_vibrate";
+        /**
+         * Whether to vibrate for the tap gesture
+         * @hide
+         */
+        public static final String DOZE_TAP_GESTURE_VIBRATE = "doze_tap_gesture_vibrate";
+        /**
+         * Custom clock animation
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_ALBUM_ART_COLOR = "lock_screen_custom_clock_album_art_color";
+        /**
+         * Custom clock animation
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_AOD_ANIM = "lock_screen_custom_clock_aod_anim";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_AOD_STYLE = "lock_screen_custom_clock_aod_style";
+        /**
+         * Whether to use default, system accent or custom color for lock screen clock text
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_COLOR_MODE = "lock_screen_custom_clock_color_mode";
+        /**
+         * Custom color for lock screen clock text
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_CUSTOM_COLOR = "lock_screen_custom_clock_custom_color";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_GIVE_WAY = "lock_screen_custom_clock_give_way";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_GIVE_WAY_SIZE = "lock_screen_custom_clock_give_way_size";
+        /**
+         * Custom gradient anchor
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_GRADIENT_ANCHOR_Y = "lock_screen_custom_clock_gradient_anchor_y";
+        /**
+         * Custom gradient end
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_GRADIENT_COLOR_END = "lock_screen_custom_clock_gradient_color_end";
+        /**
+         * Custom gradient start
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_GRADIENT_COLOR_START = "lock_screen_custom_clock_gradient_color_start";
+        /**
+         * Custom gradient
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_GRADIENT_ENABLED = "lock_screen_custom_clock_gradient_enabled";
+        /**
+         * Custom gradient radius
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_GRADIENT_RADIUS = "lock_screen_custom_clock_gradient_radius";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_GRID = "lock_screen_custom_clock_grid";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_HUE = "lock_screen_custom_clock_hue";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_HUE_BRIGHTNESS = "lock_screen_custom_clock_hue_brightness";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_INFO_DATE = "lock_screen_custom_clock_info_date";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_INFO_LABEL = "lock_screen_custom_clock_info_label";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_INFO_MODE = "lock_screen_custom_clock_info_mode";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_INFO_TEXT = "lock_screen_custom_clock_info_text";
+        /**
+         * Custom start margin
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_MARGIN_START = "lock_screen_custom_clock_margin_start";
+        /**
+         * Adjust top margin for custom clock
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_MARGIN_TOP = "lock_screen_custom_clock_margin_top";
+        /**
+         * Lock screen clock text opacity (0-100)
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_OPACITY = "lock_screen_custom_clock_opacity";
+        /**
+         * Custom clock size
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_SIZE = "lock_screen_custom_clock_size_scale";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_STYLE = "lock_screen_custom_clock_style";
+        /**
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_WEIGHT = "lock_screen_custom_clock_weight";
+        /**
+         * Custom clock wobble
+         * @hide
+         */
+        public static final String LOCK_SCREEN_CUSTOM_CLOCK_WOBBLE_ON_CHARGE = "lock_screen_custom_clock_wobble_on_charge";
+        /**
+         * Whether lockscreen weather is enabled.
+         *
+         * @hide
+         */
+        public static final String LOCK_SCREEN_WEATHER_ENABLED = "lockscreen_weather_enabled";
     }
 
     /**

@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Resurrection Remix 17 framework config needed by its SystemUI (only what VoltageOS does not define already). -->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <!-- Wired charging watts in fast mode and at top speed, and the top speed's brand name -->
+    <integer name="config_chargingFastWatts">0</integer>
+    <integer name="config_chargingMaxWatts">0</integer>
+    <string name="config_chargingMaxLabel" translatable="false"></string>
+    <!-- Lowest and highest reading, in kelvin, accepted from the display white balance
+         color temperature sensor. Readings outside the range are dropped. Empty accepts
+         every reading. -->
+    <integer-array name="config_displayWhiteBalanceColorTemperatureSensorValidRange">
+    </integer-array>
+    <string name="config_bypassChargingPath" translatable="false"></string>
+    <string name="config_bypassChargingOnValue" translatable="false">0</string>
+    <string name="config_bypassChargingOffValue" translatable="false">1</string>
+    <bool name="config_gameOverdriveSupported">false</bool>
+    <!-- SoftwareMusicHal serves ambient Now Playing on devices without the
+         Pixel DSP model. Overlay false to remove it from a product. -->
+    <bool name="config_supportsBackgroundMusicRecognition">true</bool>
+</resources>
