@@ -325,7 +325,7 @@ private fun FooterBar(
         horizontalArrangement = spacedBy(8.dp),
     ) {
         Row(Modifier.weight(1f)) {
-            BuildNumber(viewModelFactory = buildNumberViewModelFactory)
+            BuildNumber()
             Spacer(modifier = Modifier.weight(1f))
         }
         PagerDots(
