@@ -64,6 +64,10 @@ object BackArrowActions {
             19 to
                 "M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 " +
                     "4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z",
+            20 to
+                "M16.01 7L16 3h-2v4h-4V3H8v4h-.01C7 6.99 6 7.99 6 8.99v5.49L9.5 18v3h5v-3l3.5" +
+                    "-3.51v-5.5c0-1-1-2-1.99-1.99z",
+            21 to "M12 4l-1.41 1.41L16.17 11H4v2h12.17l-5.58 5.59L12 20l8-8z",
         )
     private val paths = HashMap<Int, Path>()
 

@@ -37,6 +37,9 @@ public final class KeyActions {
     private static final int CLEAR_ALL_NOTIFICATIONS = 17;
     private static final int NOTIFICATIONS = 18;
     private static final int QS_PANEL = 19;
+    // VoltageRx additions, after the Lineage ids
+    private static final int POWER_MENU = 20;
+    private static final int FORWARD = 21;
 
     private KeyActions() {}
 
@@ -54,8 +57,7 @@ public final class KeyActions {
 
     /** Whether {@link #perform} can run this action; if not, the gesture is a plain back. */
     public static boolean isSupported(int action) {
-        return action > NOTHING && action <= QS_PANEL
-                && action != SPLIT_SCREEN && action != PARTIAL_SCREENSHOT;
+        return action > NOTHING && action <= FORWARD && action != SPLIT_SCREEN;
     }
 
     /** Runs the action. Returns false when it isn't supported, so the caller goes back. */
@@ -76,12 +78,15 @@ public final class KeyActions {
             case PLAY_PAUSE_MUSIC ->
                     VoltageUtils.sendKeycode(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
             case SCREENSHOT -> VoltageUtils.takeScreenshot();
+            case PARTIAL_SCREENSHOT -> VoltageUtils.takeRegionScreenshot();
             case CYCLE_RINGER_MODE -> VoltageUtils.toggleRingerModes(context);
             case TORCH -> VoltageUtils.toggleCameraFlash();
             case VOLUME_PANEL -> VoltageUtils.toggleVolumePanel(context);
             case CLEAR_ALL_NOTIFICATIONS -> VoltageUtils.clearAllNotifications();
             case NOTIFICATIONS -> VoltageUtils.toggleNotifications();
             case QS_PANEL -> VoltageUtils.toggleQsPanel();
+            case POWER_MENU -> VoltageUtils.showPowerMenu();
+            case FORWARD -> VoltageUtils.sendKeycode(context, KeyEvent.KEYCODE_FORWARD);
             default -> {
                 return false;
             }
