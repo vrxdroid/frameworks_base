@@ -105,8 +105,8 @@ public final class KeyActions {
         try {
             WindowManagerGlobal.getWindowManagerService().sendCustomAction(
                     new Intent(INTENT_SPLIT_SCREEN));
-        } catch (RemoteException e) {
-            // window manager died; nothing to do
+        } catch (RemoteException | SecurityException e) {
+            // window manager died, or the caller isn't the system or the status bar
         }
     }
 }

@@ -49,7 +49,8 @@ class GamePackageHandler {
         filter.addAction(Intent.ACTION_PACKAGE_ADDED);
         filter.addAction(Intent.ACTION_PACKAGE_FULLY_REMOVED);
         filter.addDataScheme("package");
-        mContext.registerReceiver(new PackageReceiver(), filter, Context.RECEIVER_NOT_EXPORTED);
+        mContext.registerReceiverForAllUsers(new PackageReceiver(), filter, null, null,
+                Context.RECEIVER_NOT_EXPORTED);
     }
 
     private void handlePackageChanged(String action, String packageName) {

@@ -843,7 +843,7 @@ public class VoltageUtils {
         IWindowManager wm = WindowManagerGlobal.getWindowManagerService();
         try {
             wm.sendCustomAction(new Intent(INTENT_SCREENSHOT));
-        } catch (RemoteException e) {
+        } catch (RemoteException | SecurityException e) {
             e.printStackTrace();
         }
     }
@@ -862,7 +862,7 @@ public class VoltageUtils {
         IWindowManager wm = WindowManagerGlobal.getWindowManagerService();
         try {
             wm.sendCustomAction(new Intent(INTENT_REGION_SCREENSHOT));
-        } catch (RemoteException e) {
+        } catch (RemoteException | SecurityException e) {
             e.printStackTrace();
         }
     }

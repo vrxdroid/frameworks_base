@@ -68,7 +68,9 @@ public final class GameSpaceService extends SystemService {
 
     @Override
     public void onUserSwitching(TargetUser from, TargetUser to) {
-        mHandler.post(() -> {
+        post(() -> {
+            mGameListManager.loadGameList();
+            mGameListManager.loadDeniedList();
             if (mCurrentGame == null) {
                 return;
             }
@@ -84,7 +86,7 @@ public final class GameSpaceService extends SystemService {
         final String packageName = record.packageName;
         final boolean freeformTask = task != null
                 && task.getWindowingMode() == WINDOWING_MODE_FREEFORM;
-        mHandler.post(() -> updateFocusedPackage(packageName, freeformTask));
+        post(() -> updateFocusedPackage(packageName, freeformTask));
     }
 
     public void removeTask(Task task) {
@@ -95,7 +97,7 @@ public final class GameSpaceService extends SystemService {
         if (packageName == null) {
             return;
         }
-        mHandler.post(() -> {
+        post(() -> {
             if (packageName.equals(mCurrentGame)) {
                 mCurrentGame = null;
                 stopOverlay();
@@ -114,7 +116,7 @@ public final class GameSpaceService extends SystemService {
     }
 
     public void onKeyguardChanged(boolean showing) {
-        mHandler.post(() -> {
+        post(() -> {
             if (mCurrentGame == null) {
                 return;
             }
@@ -132,11 +134,11 @@ public final class GameSpaceService extends SystemService {
         }
         mStarted = true;
         mGameStateDispatcher.clearHeldRefreshRate();
-        mHandler.post(mGameStateDispatcher::clearGameState);
+        post(mGameStateDispatcher::clearGameState);
         mProfileController.init();
         mGamePackageHandler.registerPackageReceiver();
         mGameListManager.registerGameListObserver(mHandler);
-        mGameListManager.addListener(() -> mHandler.post(mProfileController::refresh));
+        mGameListManager.addListener(() -> post(mProfileController::refresh));
         Slog.i(TAG, "GameSpaceService initialized");
     }
 
@@ -185,7 +187,7 @@ public final class GameSpaceService extends SystemService {
             return;
         }
         cancelPendingProfile();
-        mPendingProfile = () -> mProfileController.start(currentGame);
+        mPendingProfile = guarded(() -> mProfileController.start(currentGame));
         mHandler.postDelayed(mPendingProfile, PROFILE_DELAY_MS);
         mGameStateDispatcher.dispatchGameState(true, currentGame);
     }
@@ -194,6 +196,21 @@ public final class GameSpaceService extends SystemService {
         cancelPendingProfile();
         mGameStateDispatcher.dispatchGameState(false, null);
         mProfileController.stop();
+    }
+
+    /** Runs on the service thread; an exception there would take down system_server. */
+    private void post(Runnable r) {
+        mHandler.post(guarded(r));
+    }
+
+    private static Runnable guarded(Runnable r) {
+        return () -> {
+            try {
+                r.run();
+            } catch (RuntimeException e) {
+                Slog.e(TAG, "GameSpace task failed", e);
+            }
+        };
     }
 
     private void cancelPendingProfile() {
