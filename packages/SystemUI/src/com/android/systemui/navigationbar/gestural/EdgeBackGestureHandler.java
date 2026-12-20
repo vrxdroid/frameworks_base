@@ -293,6 +293,8 @@ public class EdgeBackGestureHandler {
     private int mLongSwipeAction;
     private boolean mIsBackGestureArrowEnabled;
     private boolean mIsEdgeHapticEnabled;
+    // Settings.System.BACK_GESTURE_HEIGHT: 0 full height, 1 lower 3/4, 2 lower half, 3 lower 1/4
+    private int mEdgeHeightSetting;
     private boolean mIsTrackpadThreeFingerSwipe;
     private boolean mIsButtonForcedVisible;
 
@@ -343,6 +345,7 @@ public class EdgeBackGestureHandler {
             mUiThreadContext.getExecutor().execute(() -> {
                 updateBackArrowSetting();
                 updateEdgeHapticSetting();
+                updateEdgeHeightSetting();
             });
         }
     };
@@ -657,6 +660,7 @@ public class EdgeBackGestureHandler {
 
         updateBackArrowSetting();
         updateEdgeHapticSetting();
+        updateEdgeHeightSetting();
 
         // Reduce the default touch slop to ensure that we can intercept the gesture
         // before the app starts to react to it.
@@ -714,6 +718,24 @@ public class EdgeBackGestureHandler {
         mContext.getContentResolver().registerContentObserver(
                 Settings.Secure.getUriFor(Settings.Secure.BACK_GESTURE_HAPTIC), false,
                 mBackGestureSettingsObserver, UserHandle.USER_ALL);
+        mContext.getContentResolver().registerContentObserver(
+                Settings.System.getUriFor(Settings.System.BACK_GESTURE_HEIGHT), false,
+                mBackGestureSettingsObserver, UserHandle.USER_ALL);
+    }
+
+    private void updateEdgeHeightSetting() {
+        mEdgeHeightSetting = Settings.System.getIntForUser(mContext.getContentResolver(),
+                Settings.System.BACK_GESTURE_HEIGHT, 0, UserHandle.USER_CURRENT);
+    }
+
+    /** How far above the bottom gesture area back swipes start, from the user's setting. */
+    private int getEdgeHeight() {
+        switch (mEdgeHeightSetting) {
+            case 1: return (mDisplaySize.y * 3) / 4;
+            case 2: return mDisplaySize.y / 2;
+            case 3: return mDisplaySize.y / 4;
+            default: return mDisplaySize.y;
+        }
     }
 
     /**
@@ -1111,6 +1133,10 @@ public class EdgeBackGestureHandler {
     private boolean isWithinInsets(int x, int y) {
         // Disallow if we are in the bottom gesture area
         if (y >= (mDisplaySize.y - mBottomGestureHeight)) {
+            return false;
+        }
+        // Disallow above the height the user picked
+        if (y < (mDisplaySize.y - mBottomGestureHeight - getEdgeHeight())) {
             return false;
         }
         // If the point is way too far (twice the margin), it is
