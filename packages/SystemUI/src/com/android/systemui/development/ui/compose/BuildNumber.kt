@@ -43,6 +43,10 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -195,36 +199,44 @@ fun BuildNumber(
             .toString()
     }
 
-    fun updateUsage() {
+    fun queryUsage(weekly: Boolean, requestedSubId: Int): Pair<String, Int>? {
         val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val wm = context.getSystemService(Context.WIFI_SERVICE) as WifiManager
         val wifi = isWifiConnected(cm, wm)
         val hasSims = subMgr.activeSubscriptionInfoCount > 0
-        val weekly = (usageWindow == WINDOW_WEEKLY)
 
         if (wifi) {
             val info = if (weekly)
                 duc.getWifiWeeklyDataUsageInfo(true) ?: duc.getWifiWeeklyDataUsageInfo(false)
             else
                 duc.getWifiDailyDataUsageInfo(true) ?: duc.getWifiDailyDataUsageInfo(false)
-
             val suffix = ssidWithTruncation(wm)
-            if (info != null) {
-                usageText = formatDataUsage(info.usageLevel, suffix, weekly)
-            }
+            return info?.let { formatDataUsage(it.usageLevel, suffix, weekly) to requestedSubId }
         } else if (hasSims) {
-            val subId = displaySubId.takeIf { SubscriptionManager.isValidSubscriptionId(it) }
+            val subId = requestedSubId.takeIf { SubscriptionManager.isValidSubscriptionId(it) }
                 ?: currentDataSubId(context, subMgr)
-            displaySubId = subId
             duc.setSubscriptionId(subId)
             val info = if (weekly) duc.getWeeklyDataUsageInfo() else duc.getDailyDataUsageInfo()
             val suffix = (info?.carrier?.takeIf { !it.isNullOrBlank() })
                 ?: fallbackCarrierName(subMgr, subId)
-            if (info != null) {
-                usageText = formatDataUsage(info.usageLevel, suffix, weekly)
-            }
-        } else {
-            // Radios off / no SIM: keep last known text
+            return info?.let { formatDataUsage(it.usageLevel, suffix, weekly) to subId }
+        }
+        // Radios off / no SIM: keep last known text
+        return null
+    }
+
+    // Data usage queries are blocking binder / NetworkStats calls: run them off the main thread,
+    // one at a time, and only post the resulting text back.
+    val usageScope = rememberCoroutineScope()
+    fun updateUsage() {
+        val weekly = (usageWindow == WINDOW_WEEKLY)
+        val requestedSubId = displaySubId
+        usageScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                synchronized(duc) { queryUsage(weekly, requestedSubId) }
+            } ?: return@launch
+            displaySubId = result.second
+            usageText = result.first
         }
     }
 
@@ -244,7 +256,6 @@ fun BuildNumber(
             val wifiFilter = IntentFilter().apply {
                 addAction(WifiManager.WIFI_STATE_CHANGED_ACTION)
                 addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION)
-                addAction(WifiManager.RSSI_CHANGED_ACTION)
             }
 
             val receiver = object : BroadcastReceiver() {

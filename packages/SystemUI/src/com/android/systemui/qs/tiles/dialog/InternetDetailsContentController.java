@@ -1234,7 +1234,8 @@ public class InternetDetailsContentController implements AccessPointController.A
 
     boolean isFivegSupported() {
         List<Integer> list = TelephonyProperties.default_network();
-        for (int type : list) {
+        for (Integer type : list) {
+            if (type == null) continue;
             if (type > 22)
                 return true;
         }

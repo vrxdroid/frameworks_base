@@ -256,6 +256,8 @@ class MediaViewController @Inject constructor(
     }
 
     private fun cancelScrimAnim() {
+        // a cancelled dismiss fade never reaches its end listener
+        dismissingKeyguard = false
         mediaScrim.animate().setListener(null).cancel()
     }
 
@@ -399,9 +401,9 @@ class MediaViewController @Inject constructor(
 
     fun cleanupResources(animate: Boolean) {
         if (dismissingKeyguard) return
-        dismissingKeyguard = true
         mediaArtJob?.cancel()
         cancelScrimAnim()
+        dismissingKeyguard = true
         if (!animate) {
             clearResources()
             return;

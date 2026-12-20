@@ -1973,13 +1973,9 @@ public class KeyguardViewMediator implements CoreStartable,
 
         mUpdateMonitor.dispatchStartedGoingToSleep(offReason);
 
-        // Prevent keyguard going away conflicts during lock operations
-        boolean isLockingOperation = mShowing || mKeyguardStateController.isKeyguardGoingAway() || mPendingLock;
-
-        // Only dispatch keyguard going away if:
-        // 1. UDFPS is not configured (original logic)
-        // 2. Not currently in a locking operation
-        if (!isUdfpsConfigured() || (!mUpdateMonitor.isUdfpsEnrolled() && !isLockingOperation)) {
+        // Reset keyguard going away state, so we can start listening for fingerprint (UDFPS
+        // too). Skip it only while a lock is pending, where it raced and flickered.
+        if (!mPendingLock) {
             mKeyguardStateController.notifyKeyguardGoingAway(false);
             mUpdateMonitor.dispatchKeyguardGoingAway(false);
         }
