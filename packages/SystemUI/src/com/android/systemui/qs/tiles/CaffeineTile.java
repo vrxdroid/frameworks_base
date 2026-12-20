@@ -19,14 +19,9 @@ package com.android.systemui.qs.tiles;
 
 import static com.android.internal.logging.MetricsLogger.VIEW_UNKNOWN;
 
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
-import android.os.CountDownTimer;
 import android.os.Handler;
 import android.os.Looper;
-import android.os.PowerManager;
 import android.os.SystemClock;
 import android.service.quicksettings.Tile;
 
@@ -45,10 +40,14 @@ import com.android.systemui.qs.QsEventLogger;
 import com.android.systemui.qs.logging.QSLogger;
 import com.android.systemui.qs.tileimpl.QSTileImpl;
 import com.android.systemui.res.R;
+import com.android.systemui.statusbar.policy.CaffeineController;
 
 import javax.inject.Inject;
 
-/** Quick settings tile: Caffeine **/
+/**
+ * Quick settings tile: Caffeine. Runs on VoltageOS's CaffeineController, so the tile, the
+ * status bar chip and the caffeine dialog share one wakelock and countdown.
+ */
 public class CaffeineTile extends QSTileImpl<BooleanState> {
 
     public static final String TILE_SPEC = "caffeine";
@@ -56,19 +55,11 @@ public class CaffeineTile extends QSTileImpl<BooleanState> {
     @Nullable
     private Icon mIcon = null;
 
-    private final PowerManager.WakeLock mWakeLock;
-    private int mSecondsRemaining;
-    private int mDuration;
-    private static int[] DURATIONS = new int[] {
-        5 * 60,   // 5 min
-        10 * 60,  // 10 min
-        30 * 60,  // 30 min
-        -1,       // infinity
-    };
-    private static final int INFINITE_DURATION_INDEX = DURATIONS.length - 1;
-    private CountDownTimer mCountdownTimer = null;
+    private final CaffeineController mController;
     public long mLastClickTime = -1;
-    private final Receiver mReceiver = new Receiver();
+
+    private final CaffeineController.CaffeineStateListener mListener =
+            (active, label) -> refreshState();
 
     @Inject
     public CaffeineTile(
@@ -80,13 +71,13 @@ public class CaffeineTile extends QSTileImpl<BooleanState> {
             MetricsLogger metricsLogger,
             StatusBarStateController statusBarStateController,
             ActivityStarter activityStarter,
-            QSLogger qsLogger
+            QSLogger qsLogger,
+            CaffeineController caffeineController
     ) {
         super(host, uiEventLogger, backgroundLooper, mainHandler, falsingManager, metricsLogger,
                 statusBarStateController, activityStarter, qsLogger);
-        mWakeLock = mContext.getSystemService(PowerManager.class).newWakeLock(
-                PowerManager.FULL_WAKE_LOCK, "CaffeineTile");
-        mReceiver.init();
+        mController = caffeineController;
+        mController.addListener(mListener);
     }
 
     @Override
@@ -97,11 +88,7 @@ public class CaffeineTile extends QSTileImpl<BooleanState> {
     @Override
     protected void handleDestroy() {
         super.handleDestroy();
-        stopCountDown();
-        mReceiver.destroy();
-        if (mWakeLock.isHeld()) {
-            mWakeLock.release();
-        }
+        mController.removeListener(mListener);
     }
 
     @Override
@@ -110,37 +97,14 @@ public class CaffeineTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleClick(@Nullable Expandable expandable) {
-        // If last user clicks < 5 seconds
-        // we cycle different duration
-        // otherwise toggle on/off
-        if (mWakeLock.isHeld() && (mLastClickTime != -1) &&
+        // Tapping again within 5 seconds cycles the duration, otherwise it toggles
+        final int last = mController.getDurations().size() - 1;
+        if (mController.isActive() && (mLastClickTime != -1) &&
                 (SystemClock.elapsedRealtime() - mLastClickTime < 5000)) {
-            // cycle duration
-            mDuration++;
-            if (mDuration >= DURATIONS.length) {
-                // all durations cycled, turn if off
-                mDuration = -1;
-                stopCountDown();
-                if (mWakeLock.isHeld()) {
-                    mWakeLock.release();
-                }
-            } else {
-                // change duration
-                startCountDown(DURATIONS[mDuration]);
-                if (!mWakeLock.isHeld()) {
-                    mWakeLock.acquire();
-                }
-            }
+            final int next = mController.getCurrentIndex() + 1;
+            mController.setDuration(next > last ? 0 : next);
         } else {
-            // toggle
-            if (mWakeLock.isHeld()) {
-                mWakeLock.release();
-                stopCountDown();
-            } else {
-                mWakeLock.acquire();
-                mDuration = 0;
-                startCountDown(DURATIONS[mDuration]);
-            }
+            mController.setDuration(mController.isActive() ? 0 : 1);
         }
         mLastClickTime = SystemClock.elapsedRealtime();
         refreshState();
@@ -148,15 +112,8 @@ public class CaffeineTile extends QSTileImpl<BooleanState> {
 
     @Override
     protected void handleLongClick(@Nullable Expandable expandable) {
-        if (mWakeLock.isHeld()) {
-            if (mDuration == INFINITE_DURATION_INDEX) {
-                return;
-            }
-        } else {
-            mWakeLock.acquire();
-        }
-        mDuration = INFINITE_DURATION_INDEX;
-        startCountDown(DURATIONS[INFINITE_DURATION_INDEX]);
+        // Indefinitely
+        mController.setDuration(mController.getDurations().size() - 1);
         refreshState();
     }
 
@@ -175,48 +132,9 @@ public class CaffeineTile extends QSTileImpl<BooleanState> {
         return VIEW_UNKNOWN;
     }
 
-    private void startCountDown(long duration) {
-        stopCountDown();
-        mSecondsRemaining = (int) duration;
-        if (duration == -1) {
-            // infinity timing, no need to start timer
-            return;
-        }
-        mCountdownTimer = new CountDownTimer(duration * 1000, 1000) {
-            @Override
-            public void onTick(long millisUntilFinished) {
-                mSecondsRemaining = (int) (millisUntilFinished / 1000);
-                refreshState();
-            }
-
-            @Override
-            public void onFinish() {
-                if (mWakeLock.isHeld()) {
-                    mWakeLock.release();
-                }
-                refreshState();
-            }
-
-        }.start();
-    }
-
-    private void stopCountDown() {
-        if (mCountdownTimer != null) {
-            mCountdownTimer.cancel();
-            mCountdownTimer = null;
-        }
-    }
-
-    private String formatValueWithRemainingTime() {
-        if (mSecondsRemaining == -1) {
-            return "\u221E"; // infinity
-        }
-        return String.format("%02d:%02d", mSecondsRemaining / 60 % 60, mSecondsRemaining % 60);
-    }
-
     @Override
     protected void handleUpdateState(BooleanState state, Object arg) {
-        state.value = mWakeLock.isHeld();
+        state.value = mController.isActive();
         if (mIcon == null) {
             mIcon = maybeLoadResourceIcon(R.drawable.ic_qs_caffeine);
         }
@@ -224,7 +142,8 @@ public class CaffeineTile extends QSTileImpl<BooleanState> {
         state.label = mContext.getString(R.string.quick_settings_caffeine_label);
         state.hasLongClickEffect = false;
         if (state.value) {
-            state.secondaryLabel = formatValueWithRemainingTime();
+            final int minutes = mController.getDurations().get(mController.getCurrentIndex());
+            state.secondaryLabel = minutes == -1 ? "\u221E" : mController.getCurrentLabel();
             state.contentDescription =  mContext.getString(
                     R.string.accessibility_quick_settings_caffeine_on);
             state.state = Tile.STATE_ACTIVE;
@@ -233,32 +152,6 @@ public class CaffeineTile extends QSTileImpl<BooleanState> {
             state.contentDescription =  mContext.getString(
                     R.string.accessibility_quick_settings_caffeine_off);
             state.state = Tile.STATE_INACTIVE;
-        }
-    }
-
-    private final class Receiver extends BroadcastReceiver {
-        public void init() {
-            // Register for Intent broadcasts for...
-            IntentFilter filter = new IntentFilter();
-            filter.addAction(Intent.ACTION_SCREEN_OFF);
-            mContext.registerReceiver(this, filter, null, mHandler);
-        }
-
-        public void destroy() {
-            mContext.unregisterReceiver(this);
-        }
-
-        @Override
-        public void onReceive(Context context, Intent intent) {
-            String action = intent.getAction();
-            if (Intent.ACTION_SCREEN_OFF.equals(action)) {
-                // disable caffeine if user force off (power button)
-                stopCountDown();
-                if (mWakeLock.isHeld()) {
-                    mWakeLock.release();
-                }
-                refreshState();
-            }
         }
     }
 }
