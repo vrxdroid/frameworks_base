@@ -32,6 +32,7 @@ import com.android.systemui.dump.DumpManager;
 import com.android.systemui.charging.ChargingAnimationViewController;
 import com.android.systemui.edgelight.EdgeLightViewController;
 import com.android.systemui.keyguard.KeyguardSliceProvider;
+import com.android.systemui.media.MediaViewController;
 import com.android.systemui.minmode.MinModeProvider;
 import com.android.systemui.people.PeopleProvider;
 import com.android.systemui.pulse.PulseViewController;
@@ -258,4 +259,7 @@ public interface SysUIComponent {
 
     @SysUISingleton
     PulseViewController pulseViewController();
+
+    @SysUISingleton
+    MediaViewController mediaViewController();
 }

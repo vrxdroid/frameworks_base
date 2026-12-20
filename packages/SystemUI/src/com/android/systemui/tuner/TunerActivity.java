@@ -22,6 +22,7 @@ import android.view.Window;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.core.graphics.Insets;
+import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentTransaction;
 import androidx.preference.Preference;
 import androidx.preference.PreferenceFragmentCompat;
@@ -36,6 +37,8 @@ import com.android.systemui.util.settings.GlobalSettings;
 
 import com.google.android.material.color.DynamicColors;
 
+import java.util.ArrayDeque;
+
 import javax.inject.Inject;
 
 public class TunerActivity extends CollapsingToolbarBaseActivity implements
@@ -46,6 +49,7 @@ public class TunerActivity extends CollapsingToolbarBaseActivity implements
 
     private final DemoModeController mDemoModeController;
     private final GlobalSettings mGlobalSettings;
+    private final ArrayDeque<String> titleStack = new ArrayDeque<>();
 
     @Inject
     TunerActivity(
@@ -101,7 +105,25 @@ public class TunerActivity extends CollapsingToolbarBaseActivity implements
 
     @Override
     public void onBackPressed() {
-        if (!getSupportFragmentManager().popBackStackImmediate()) {
+        if (getSupportFragmentManager().popBackStackImmediate()) {
+            String title = titleStack.poll();
+            if (title != null) {
+                setTitle(title);
+            }
+            try {
+                Fragment f = getSupportFragmentManager().findFragmentById(R.id.content_frame);
+                // SubSettingsFragment depends on its target fragment, so it is not re-created.
+                if (f != null && !(f instanceof SubSettingsFragment)) {
+                    Fragment fragment = (Fragment) f.getClass().newInstance();
+                    fragment.setArguments(f.getArguments());
+                    FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
+                    transaction.replace(R.id.content_frame, fragment);
+                    transaction.commit();
+                }
+            } catch (InstantiationException | IllegalAccessException e) {
+                Log.d("TunerActivity", "Problem launching fragment", e);
+            }
+        } else {
             super.onBackPressed();
         }
     }
@@ -115,8 +137,10 @@ public class TunerActivity extends CollapsingToolbarBaseActivity implements
             b.putString(PreferenceFragmentCompat.ARG_PREFERENCE_ROOT, pref.getKey());
             fragment.setArguments(b);
             FragmentTransaction transaction = getSupportFragmentManager().beginTransaction();
+            titleStack.push(String.valueOf(getTitle()));
             setTitle(pref.getTitle());
             transaction.replace(R.id.content_frame, fragment);
+            transaction.addToBackStack("PreferenceFragment");
             transaction.commit();
             return true;
         } catch (ClassNotFoundException | InstantiationException | IllegalAccessException e) {
@@ -134,6 +158,7 @@ public class TunerActivity extends CollapsingToolbarBaseActivity implements
         fragment.setArguments(b);
         fragment.setTargetFragment(caller, 0);
         transaction.replace(R.id.content_frame, fragment);
+        transaction.addToBackStack("PreferenceFragment");
         transaction.commit();
         return true;
     }

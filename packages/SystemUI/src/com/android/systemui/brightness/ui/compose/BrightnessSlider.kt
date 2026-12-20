@@ -20,12 +20,14 @@ import android.content.ContentResolver
 import android.content.Context
 import android.database.ContentObserver
 import android.os.UserHandle
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import androidx.annotation.VisibleForTesting
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -40,13 +42,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -82,6 +82,7 @@ import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.colorResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -462,7 +463,11 @@ private fun drawAutoBrightnessButton(
     autoMode: Boolean,
     onIconClick: suspend () -> Unit,
 ) {
+    val view = LocalView.current
     val coroutineScope = rememberCoroutineScope()
+    val animatedCornerRadius by animateDpAsState(
+        targetValue = if (autoMode) SliderTrackRoundedCorner else 22.5.dp
+    )
     val activeColor = if (isVibrantShadeEnabled()) {
         colorAttr(com.android.internal.R.attr.colorAccent).boost()
     } else {
@@ -487,6 +492,11 @@ private fun drawAutoBrightnessButton(
     } else {
         R.drawable.ic_qs_brightness_auto_off
     }
+    val hapticConstant = if (autoMode) {
+        HapticFeedbackConstants.TOGGLE_OFF
+    } else {
+        HapticFeedbackConstants.TOGGLE_ON
+    }
     val glass = LocalQsGlass.current
     val tune = LocalQsGlassTune.current
     val fill =
@@ -494,13 +504,23 @@ private fun drawAutoBrightnessButton(
             backgroundColor.copy(alpha = backgroundColor.alpha * if (autoMode) on else off)
         } ?: backgroundColor
 
-    IconButton(
-        onClick = { coroutineScope.launch { onIconClick() } },
+    Box(
         modifier = Modifier
-            .size(52.dp)
-            .clip(CircleShape)
+            .size(45.dp)
+            .clip(RoundedCornerShape(animatedCornerRadius))
             .background(fill)
-            .thenIf(glass == QsGlass.LIQUID) { Modifier.liquidRim(CircleShape, tune.sheen) }
+            .thenIf(glass == QsGlass.LIQUID) {
+                Modifier.liquidRim(RoundedCornerShape(animatedCornerRadius), tune.sheen)
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {
+                    view.performHapticFeedback(hapticConstant)
+                    coroutineScope.launch { onIconClick() }
+                },
+            ),
+        contentAlignment = Alignment.Center,
     ) {
         Icon(
             painter = painterResource(painterRes),

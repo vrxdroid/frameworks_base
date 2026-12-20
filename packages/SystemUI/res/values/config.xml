@@ -45,7 +45,7 @@
     <integer name="navigation_bar_deadzone_orientation">0</integer>
 
     <!-- Whether or not lockscreen shortcuts can be customized -->
-    <bool name="custom_lockscreen_shortcuts_enabled">false</bool>
+    <bool name="custom_lockscreen_shortcuts_enabled">true</bool>
 
     <!-- Whether or not long-pressing on keyguard will display to customize lockscreen -->
     <bool name="long_press_keyguard_customize_lockscreen_enabled">false</bool>
@@ -527,7 +527,7 @@
          screenshots. The icon for this app will be shown to the user when informing them that a
          screenshot has been saved to a different profile (e.g. work profile). If blank, a default
          icon will be shown. -->
-    <string name="config_screenshotFilesApp" translatable="false"></string>
+    <string name="config_screenshotFilesApp" translatable="false">com.android.documentsui/.files.LauncherActivity</string>
 
     <!-- Recommends a UI mode for the default note-taking app when launched with
          android.content.Intent#ACTION_CREATE_NOTE
@@ -963,14 +963,12 @@
     <!-- Icons that don't show in a collapsed non-keyguard statusbar -->
     <string-array name="config_collapsed_statusbar_icon_blocklist" translatable="false">
         <item>@*android:string/status_bar_volume</item>
-        <item>@*android:string/status_bar_alarm_clock</item>
         <item>@*android:string/status_bar_call_strength</item>
     </string-array>
 
     <!-- Icons that don't show in a collapsed statusbar on keyguard -->
     <string-array name="config_keyguard_statusbar_icon_blocklist" translatable="false">
         <item>@*android:string/status_bar_volume</item>
-        <item>@*android:string/status_bar_alarm_clock</item>
         <item>@*android:string/status_bar_call_strength</item>
     </string-array>
 

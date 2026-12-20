@@ -75,9 +75,11 @@ import android.hardware.biometrics.BiometricSourceType;
 import android.util.Log;
 import android.os.BatteryManager;
 import android.os.Handler;
+import android.os.IBatteryPropertiesRegistrar;
 import android.os.Looper;
 import android.os.Message;
 import android.os.RemoteException;
+import android.os.ServiceManager;
 import android.os.SystemClock;
 import android.os.UserHandle;
 import android.service.notification.StatusBarNotification;
@@ -291,6 +293,9 @@ public class KeyguardIndicationController {
     private int mChargingWattage;
     private int mChargingCurrent;
     private int mChargingVoltage;
+    private int mCurrentDivider;
+    private boolean mAlternateFastchargeInfoUpdate;
+    private IBatteryPropertiesRegistrar mBatteryPropertiesRegistrar;
     private int mTemperature;
     private int mOemRatedWatts;
     private int mBatteryLevel = -1;
@@ -486,6 +491,16 @@ public class KeyguardIndicationController {
                 com.android.internal.R.bool.config_hasWarpCharger);
         mHasVoocCharger = mContext.getResources().getBoolean(
                 com.android.internal.R.bool.config_hasVoocCharger);
+
+        mCurrentDivider = mContext.getResources().getInteger(R.integer.config_currentInfoDivider);
+
+        mAlternateFastchargeInfoUpdate = mContext.getResources().getBoolean(
+                R.bool.config_alternateFastchargeInfoUpdate);
+        if (mAlternateFastchargeInfoUpdate) {
+            mBatteryPropertiesRegistrar =
+                    IBatteryPropertiesRegistrar.Stub.asInterface(
+                            ServiceManager.getService("batteryproperties"));
+        }
     }
 
     /** Call this after construction to finish setting up the instance. */
@@ -1033,7 +1048,7 @@ public class KeyguardIndicationController {
         if (mBatteryPresent && (mPowerPluggedIn || mEnableBatteryDefender)) {
             String powerIndication = computePowerIndication();
             if (DEBUG_CHARGING_SPEED) {
-                powerIndication += ",  " + (mChargingWattage / 1000) + " mW";
+                powerIndication += ",  " + (mChargingWattage / mCurrentDivider) + " mW";
             }
 
             mKeyguardLogger.logUpdateBatteryIndication(powerIndication, mPowerPluggedIn);
@@ -1231,7 +1246,8 @@ public class KeyguardIndicationController {
     }
 
     private void updateLockScreenLogoutView() {
-        if (mUserLogoutInteractor.isPolicyManagerLogoutEnabled().getValue()) {
+        // disable lock screen end session button
+        if (false && mUserLogoutInteractor.isPolicyManagerLogoutEnabled().getValue()) {
             mRotateTextViewController.updateIndication(
                     INDICATION_TYPE_LOGOUT,
                     new KeyguardIndication.Builder()
@@ -1709,7 +1725,7 @@ public class KeyguardIndicationController {
                 }
 
                 mTopIndicationView.switchIndication(newIndication, indication,
-                        true, () -> mWakeLock.setAcquired(false));
+                        animate, () -> mWakeLock.setAcquired(false));
             }
             return;
         }
@@ -1864,13 +1880,16 @@ public class KeyguardIndicationController {
     }
 
     private void addChargingDetails(List<String> details) {
-        if (mChargingCurrent >= 1_000_000) {
-            details.add(String.format(Locale.US, "%.1f", mChargingCurrent / 1_000_000f) + "A");
+        if (mChargingCurrent >= mCurrentDivider * 1000) {
+            details.add(String.format(Locale.US, "%.1f",
+                    mChargingCurrent / (float) mCurrentDivider / 1000f) + "A");
         } else if (mChargingCurrent > 0) {
-            details.add(String.format(Locale.US, "%.0f", mChargingCurrent / 1000f) + "mA");
+            details.add(String.format(Locale.US, "%.0f",
+                    mChargingCurrent / (float) mCurrentDivider) + "mA");
         }
         if (mChargingWattage > 0) {
-            details.add(String.format(Locale.US, "%.1f", mChargingWattage / 1_000_000f) + "W");
+            details.add(String.format(Locale.US, "%.1f",
+                    mChargingWattage / (float) mCurrentDivider / 1000f) + "W");
         }
         if (mChargingVoltage > 0) {
             details.add(String.format(Locale.US, "%.1f", mChargingVoltage / 1_000_000f) + "V");
@@ -1981,6 +2000,20 @@ public class KeyguardIndicationController {
         mRotateTextViewController.dump(pw, args);
     }
 
+    private final Runnable mUpdateInfo = new Runnable() {
+        public void run() {
+            long now = SystemClock.uptimeMillis();
+            long next = now + (1000 - now % 1000);
+            try {
+                mBatteryPropertiesRegistrar.scheduleUpdate();
+            } catch (RemoteException e) {
+            }
+            if (mHandler != null) {
+                mHandler.postAtTime(mUpdateInfo, next);
+            }
+        }
+    };
+
     protected ColorStateList getInitialTextColorState() {
         return mInitialTextColorState;
     }
@@ -2053,6 +2086,13 @@ public class KeyguardIndicationController {
                 } catch (RemoteException e) {
                     mKeyguardLogger.log(TAG, ERROR, "Error calling IBatteryStats", e);
                     mChargingTimeRemaining = -1;
+                }
+            }
+            if (mAlternateFastchargeInfoUpdate && (wasPluggedIn != mPowerPluggedIn)) {
+                if (mPowerPluggedIn) {
+                    mUpdateInfo.run();
+                } else {
+                    mHandler.removeCallbacks(mUpdateInfo);
                 }
             }
 

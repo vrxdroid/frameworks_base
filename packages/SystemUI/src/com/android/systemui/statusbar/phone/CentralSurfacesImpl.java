@@ -137,6 +137,7 @@ import com.android.systemui.keyguard.KeyguardViewMediator;
 import com.android.systemui.keyguard.ScreenLifecycle;
 import com.android.systemui.keyguard.WakefulnessLifecycle;
 import com.android.systemui.log.SessionTracker;
+import com.android.systemui.media.MediaViewController;
 import com.android.systemui.media.NotificationMediaManager;
 import com.android.systemui.navigationbar.NavigationBarController;
 import com.android.systemui.navigationbar.views.NavigationBarView;
@@ -417,6 +418,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
     private final EdgeLightViewController mEdgeLightViewController;
     private final ChargingAnimationViewController mChargingAnimationViewController;
     private final PulseViewController mPulseViewController;
+    private final MediaViewController mMediaViewController;
 
     private GameSpaceManager mGameSpaceManager;
 
@@ -639,6 +641,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
             EdgeLightViewController edgeLightViewController,
             ChargingAnimationViewController chargingAnimationViewController,
             PulseViewController pulseViewController,
+            MediaViewController mediaViewController,
             BurnInProtectionController burnInProtectionController
     ) {
         mContext = context;
@@ -726,6 +729,7 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         mEdgeLightViewController = edgeLightViewController;
         mChargingAnimationViewController = chargingAnimationViewController;
         mPulseViewController = pulseViewController;
+        mMediaViewController = mediaViewController;
         mBrightnessMirrorShowingRepository = brightnessMirrorShowingRepository;
         if (!SceneContainerFlag.isEnabled()) {
             mGlanceableHubContainerController = glanceableHubContainerController;
@@ -911,6 +915,20 @@ public class CentralSurfacesImpl implements CoreStartable, CentralSurfaces {
         attachEdgeLight();
         attachChargingAnimation();
         attachPulse();
+        attachMediaArt();
+    }
+
+    /** Puts the lockscreen media art scrim at the bottom of the notification container. */
+    private void attachMediaArt() {
+        View scrim = mMediaViewController.getMediaArtScrim();
+        if (scrim.getParent() instanceof ViewGroup) {
+            ((ViewGroup) scrim.getParent()).removeView(scrim);
+        }
+        View target = getNotificationShadeWindowView()
+                .findViewById(R.id.notification_container_parent);
+        if (target instanceof ViewGroup) {
+            ((ViewGroup) target).addView(scrim, 0);
+        }
     }
 
     /** Puts the Pulse visualizer right below the notification container. */
