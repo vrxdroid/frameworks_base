@@ -91,6 +91,7 @@ import com.android.internal.app.IVoiceInteractionSessionListener;
 import com.android.internal.logging.UiEventLogger;
 import com.android.internal.util.ScreenshotHelper;
 import com.android.internal.util.ScreenshotRequest;
+import com.android.internal.util.voltage.KeyActions;
 import com.android.systemui.LauncherProxyService.LauncherProxyListener;
 import com.android.systemui.broadcast.BroadcastDispatcher;
 import com.android.systemui.contextualeducation.GestureType;
@@ -342,9 +343,12 @@ public class LauncherProxyService implements CallbackController<LauncherProxyLis
         @Override
         public void onLongSwipeKeyEvent(int keycode, int displayId) {
             verifyCallerAndClearCallingIdentityPostMain("onLongSwipeKeyEvent", () -> {
-                // TODO(VoltageRx): edge long swipe needs KeyEvent.FLAG_LONG_SWIPE
-                sendEvent(KeyEvent.ACTION_DOWN, keycode, displayId, 0, 0);
-                sendEvent(KeyEvent.ACTION_UP, keycode, displayId, 0, 0);
+                if (keycode == KeyEvent.KEYCODE_BACK
+                        && KeyActions.perform(mContext, KeyActions.edgeLongSwipe(mContext))) {
+                    return;
+                }
+                sendEvent(KeyEvent.ACTION_DOWN, keycode, displayId);
+                sendEvent(KeyEvent.ACTION_UP, keycode, displayId);
             });
         }
 

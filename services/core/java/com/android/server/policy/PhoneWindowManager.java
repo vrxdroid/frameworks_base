@@ -248,6 +248,7 @@ import com.android.internal.statusbar.IStatusBarService;
 import com.android.internal.util.NamedLock;
 import com.android.internal.util.ScreenshotHelper;
 import com.android.internal.util.ScreenshotRequest;
+import com.android.internal.util.voltage.KeyActions;
 import com.android.internal.util.voltage.VoltageUtils;
 import com.android.internal.widget.LockPatternUtils;
 import com.android.internal.util.voltage.VoltageUtils;
@@ -988,6 +989,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                     UserHandle.USER_ALL);
             resolver.registerContentObserver(Settings.System.getUriFor(
                     Settings.System.THREE_FINGER_GESTURE), false, this,
+                    UserHandle.USER_ALL);
+            resolver.registerContentObserver(Settings.System.getUriFor(
+                    Settings.System.KEY_THREE_FINGERS_SWIPE_ACTION), false, this,
                     UserHandle.USER_ALL);
             resolver.registerContentObserver(Settings.System.getUriFor(
                     Settings.System.LOCKSCREEN_ENABLE_POWER_MENU), true, this,
@@ -2496,8 +2500,12 @@ public class PhoneWindowManager implements WindowManagerPolicy {
         mHandler = new PolicyHandler(injector.getLooper());
 
         mScreenshotHelper = new ScreenshotHelper(mContext);
-        mSwipeToScreenshot = new SwipeToScreenshotListener(mContext, () -> takeScreenshot(
-                TAKE_SCREENSHOT_FULLSCREEN, SCREENSHOT_KEY_OTHER));
+        mSwipeToScreenshot = new SwipeToScreenshotListener(mContext, () -> {
+            // RR's three finger swipe action when one is picked, VoltageOS's screenshot otherwise
+            if (!KeyActions.perform(mContext, KeyActions.threeFingersSwipe(mContext))) {
+                takeScreenshot(TAKE_SCREENSHOT_FULLSCREEN, SCREENSHOT_KEY_OTHER);
+            }
+        });
         mWakeGestureListener = new MyWakeGestureListener(mContext, mHandler);
         mSettingsObserver = new SettingsObserver(mHandler);
         mModifierShortcutManager = new ModifierShortcutManager(mContext,
@@ -3187,7 +3195,8 @@ public class PhoneWindowManager implements WindowManagerPolicy {
 
             //Three Finger Gesture
             boolean threeFingerGesture = Settings.System.getIntForUser(resolver,
-                    Settings.System.THREE_FINGER_GESTURE, 0, UserHandle.USER_CURRENT) == 1;
+                    Settings.System.THREE_FINGER_GESTURE, 0, UserHandle.USER_CURRENT) == 1
+                    || KeyActions.isSupported(KeyActions.threeFingersSwipe(mContext));
             enableSwipeThreeFingerGesture(threeFingerGesture);
 
             // Configure wake gesture.

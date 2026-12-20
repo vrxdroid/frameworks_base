@@ -56,6 +56,12 @@ public interface BackAnimation {
     void setTriggerBack(boolean triggerBack);
 
     /**
+     * Sets whether the back long swipe gesture is past the trigger threshold or not. While it
+     * is, releasing the gesture cancels the back navigation: SystemUI runs the long swipe action.
+     */
+    void setTriggerLongSwipe(boolean triggerLongSwipe);
+
+    /**
      * Sets the threshold values that define edge swipe behavior.<br>
      * <br>
      * <h1>How does {@code nonLinearFactor} work?</h1>

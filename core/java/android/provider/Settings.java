@@ -8424,6 +8424,13 @@ public final class Settings {
         public static final String KEY_EDGE_LONG_SWIPE_ACTION = "key_edge_long_swipe_action";
 
         /**
+         * Action to perform when three fingers swipe action is detected. (Default is 0)
+         * @hide
+         */
+        public static final String KEY_THREE_FINGERS_SWIPE_ACTION =
+                "key_three_fingers_swipe_action";
+
+        /**
          * Whether to use the arrow key locations on the nav bar as left and right dpad keys.
          * @hide
          */

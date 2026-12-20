@@ -83,6 +83,7 @@ import androidx.annotation.DimenRes;
 
 import com.android.internal.config.sysui.SystemUiDeviceConfigFlags;
 import com.android.internal.policy.GestureNavigationSettingsObserver;
+import com.android.internal.util.voltage.KeyActions;
 import com.android.systemui.LauncherProxyService;
 import com.android.systemui.contextualeducation.GestureType;
 import com.android.systemui.dagger.qualifiers.Background;
@@ -289,6 +290,7 @@ public class EdgeBackGestureHandler {
     private boolean mIsNavBarShownTransiently;
     private boolean mIsBackGestureAllowed;
     private boolean mIsLongSwipeEnabled;
+    private int mLongSwipeAction;
     private boolean mIsBackGestureArrowEnabled;
     private boolean mIsEdgeHapticEnabled;
     private boolean mIsTrackpadThreeFingerSwipe;
@@ -351,14 +353,17 @@ public class EdgeBackGestureHandler {
                 public void triggerBack(boolean isLongPress) {
                     // Notify FalsingManager that an intentional gesture has occurred.
                     mFalsingManager.isFalseTouch(BACK_GESTURE);
+                    if (isLongPress && !mWorkbenchBack
+                            && KeyActions.perform(mContext, mLongSwipeAction)) {
+                        return;
+                    }
                     // Only inject back keycodes when ahead-of-time back dispatching is disabled.
                     if (mWorkbenchBack) {
                         mWorkbenchController.get().back();
                     } else if (mBackAnimation == null) {
                         boolean sendDown = sendEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_BACK,
-                                0 /* TODO(VoltageRx): edge long swipe needs KeyEvent.FLAG_LONG_SWIPE */);
-                        boolean sendUp = sendEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK,
-                                0 /* TODO(VoltageRx): edge long swipe needs KeyEvent.FLAG_LONG_SWIPE */);
+                                0);
+                        boolean sendUp = sendEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_BACK, 0);
                         if (DEBUG_MISSING_GESTURE) {
                             Log.d(DEBUG_MISSING_GESTURE_TAG, "Triggered back: down="
                                     + sendDown + ", up=" + sendUp);
@@ -394,7 +399,11 @@ public class EdgeBackGestureHandler {
 
                 @Override
                 public void setTriggerLongSwipe(boolean triggerLongSwipe) {
-                    // TODO(VoltageRx): edge long swipe needs BackAnimation#setTriggerLongSwipe
+                    if (mBackAnimation != null && !mWorkbenchBack) {
+                        // Only hold the back for actions SystemUI can run instead
+                        mBackAnimation.setTriggerLongSwipe(triggerLongSwipe
+                                && KeyActions.isSupported(mLongSwipeAction));
+                    }
                 }
             };
 
@@ -637,6 +646,7 @@ public class EdgeBackGestureHandler {
                         final int action = Settings.System.getInt(mContext.getContentResolver(),
                                 Settings.System.KEY_EDGE_LONG_SWIPE_ACTION,
                                 LONG_SWIPE_ACTION_VOLUME_PANEL);
+                        mLongSwipeAction = action;
                         mIsLongSwipeEnabled = action > LONG_SWIPE_ACTION_NOTHING
                                 && action < LONG_SWIPE_ACTION_COUNT;
                         updateLongSwipeWidth();
