@@ -876,9 +876,6 @@
     <protected-broadcast android:name="android.app.action.DYNAMIC_BUNDLE_MODIFIED" />
     <protected-broadcast android:name="android.app.action.BRIDGED_NOTIFICATION_PREFERENCES" />
 
-    <!-- GameSpace -->
-    <protected-broadcast android:name="com.voltage.gamespace.action.GAME_START" />
-    <protected-broadcast android:name="com.voltage.gamespace.action.GAME_STOP" />
 
     <!-- Sleep Mode -->
     <protected-broadcast android:name="android.intent.action.SLEEP_MODE_TURN_OFF" />

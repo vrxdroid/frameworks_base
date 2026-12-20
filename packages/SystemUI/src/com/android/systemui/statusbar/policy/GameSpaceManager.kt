@@ -199,27 +199,8 @@ class GameSpaceManager @Inject constructor(
     }
 
     private fun dispatchGameState() {
-        val action = if (_activeGame.value != null) ACTION_GAME_START else ACTION_GAME_STOP
-        Intent(action).apply {
-            setPackage(GAMESPACE_PACKAGE)
-            component = ComponentName.unflattenFromString(RECEIVER_CLASS)
-            putExtra(EXTRA_CALLER_NAME, context.packageName)
-            _activeGame.value?.let { putExtra(EXTRA_ACTIVE_GAME, it) }
-            addFlags(
-                Intent.FLAG_RECEIVER_REPLACE_PENDING or
-                        Intent.FLAG_RECEIVER_FOREGROUND or
-                        Intent.FLAG_RECEIVER_INCLUDE_BACKGROUND
-            )
-            context.sendBroadcastAsUser(this, UserHandle.CURRENT, android.Manifest.permission.MANAGE_GAME_MODE)
-        }
-    }
-
-    companion object {
-        private const val ACTION_GAME_START = "com.voltage.gamespace.action.GAME_START"
-        private const val ACTION_GAME_STOP = "com.voltage.gamespace.action.GAME_STOP"
-        private const val GAMESPACE_PACKAGE = "com.voltage.gamespace"
-        private const val RECEIVER_CLASS = "com.voltage.gamespace/.gamebar.GameBroadcastReceiver"
-        private const val EXTRA_CALLER_NAME = "source"
-        private const val EXTRA_ACTIVE_GAME = "package_name"
+        // Game sessions are driven by the framework GameSpaceService (system_server), which
+        // starts io.chaldeaprjkt.gamespace's SessionService. Nothing is broadcast from here;
+        // activeGame is only kept for shouldSuppressFullScreenIntent().
     }
 }

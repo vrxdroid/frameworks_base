@@ -8372,6 +8372,13 @@ public class WindowManagerService extends IWindowManager.Stub
         }
 
         @Override
+        public void setGameSustainedPerformance(boolean enabled) {
+            synchronized (mGlobalLock) {
+                mRoot.setGameSustainedPerformance(enabled);
+            }
+        }
+
+        @Override
         public void clearSnapshotCache() {
             synchronized (mGlobalLock) {
                 mTaskSnapshotController.clearSnapshotCache();

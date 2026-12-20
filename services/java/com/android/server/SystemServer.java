@@ -269,6 +269,7 @@ import com.android.server.resources.ResourcesManagerService;
 import com.android.server.restrictions.RestrictionsManagerService;
 import com.android.server.role.RoleServicePlatformHelper;
 import com.android.server.rollback.RollbackManagerService;
+import com.android.server.rr.BypassChargeService;
 import com.android.server.rotationresolver.RotationResolverManagerService;
 import com.android.server.search.SearchManagerService;
 import com.android.server.searchui.SearchUiManagerService;
@@ -334,6 +335,7 @@ import com.android.server.wallpapereffectsgeneration.WallpaperEffectsGenerationM
 import com.android.server.wearable.WearableSensingManagerService;
 import com.android.server.webkit.WebViewUpdateService;
 import com.android.server.wm.ActivityTaskManagerService;
+import com.android.server.wm.GameSpaceService;
 import com.android.server.wm.WindowManagerGlobalLock;
 import com.android.server.wm.WindowManagerService;
 import com.android.server.voltage.LineageGlobalActionsService;
@@ -1812,6 +1814,10 @@ public final class SystemServer implements Dumpable {
             wm.onInitReady();
             t.traceEnd();
 
+            t.traceBegin("StartGameSpaceService");
+            mSystemServiceManager.startService(GameSpaceService.class);
+            t.traceEnd();
+
             t.traceBegin("StartVoltageSystemExService");
             mSystemServiceManager.startService(VoltageSystemExService.class);
             t.traceEnd();
@@ -2966,10 +2972,8 @@ public final class SystemServer implements Dumpable {
             mSystemServiceManager.startService(LineageHardwareService.class);
             t.traceEnd();
 
-	    // GameSpace
-            t.traceBegin("GameSpaceManagerService");
-            mSystemServiceManager.startService(GameSpaceManagerService.class);
-            t.traceEnd();
+            // GameSpace is handled by GameSpaceService (started after wm.onInitReady());
+            // the legacy GameSpaceManagerService would rewrite its game list format.
 
             // LiveDisplay
             t.traceBegin("StartLiveDisplayService");
@@ -3452,6 +3456,10 @@ public final class SystemServer implements Dumpable {
 
         t.traceBegin("HealthConnectManagerService");
         mSystemServiceManager.startService(HEALTHCONNECT_MANAGER_SERVICE_CLASS);
+        t.traceEnd();
+
+        t.traceBegin("BypassChargeService");
+        mSystemServiceManager.startService(BypassChargeService.class);
         t.traceEnd();
 
         if (mPackageManager.hasSystemFeature(PackageManager.FEATURE_DEVICE_LOCK)) {
