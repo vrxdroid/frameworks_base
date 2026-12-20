@@ -327,6 +327,17 @@ public class DozeParameters implements
         return mScreenOffPeekActive;
     }
 
+    public boolean shouldShowAodUi() {
+        return getAlwaysOn()
+                || mAmbientDisplayConfiguration.screenOffPeekEnabled(mUserTracker.getUserId());
+    }
+
+    private boolean shouldUseScreenOffAnimationAod() {
+        return (mAmbientDisplayConfiguration.screenOffAodEnabled(mUserTracker.getUserId())
+                && !mBatteryController.isAodPowerSave())
+                || isMinModeActive();
+    }
+
     /**
      * Whether the quick pickup gesture is supported and enabled for the device.
      */

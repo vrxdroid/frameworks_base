@@ -51,8 +51,7 @@ import com.android.internal.R;
 import com.android.server.ServiceThread;
 import com.android.server.SystemService;
 
-import lineageos.health.HealthInterface;
-import lineageos.providers.LineageSettings;
+import com.android.internal.custom.health.HealthInterface;
 
 import java.io.File;
 import java.io.IOException;
@@ -268,10 +267,10 @@ public final class BypassChargeService extends SystemService {
                     }
                 }
             };
-            for (String key : new String[] {LineageSettings.System.CHARGING_CONTROL_ENABLED,
-                    LineageSettings.System.CHARGING_CONTROL_MODE,
-                    LineageSettings.System.CHARGING_CONTROL_LIMIT}) {
-                mResolver.registerContentObserver(LineageSettings.System.getUriFor(key), false,
+            for (String key : new String[] {Settings.System.CHARGING_CONTROL_ENABLED,
+                    Settings.System.CHARGING_CONTROL_MODE,
+                    Settings.System.CHARGING_CONTROL_LIMIT}) {
+                mResolver.registerContentObserver(Settings.System.getUriFor(key), false,
                         ccObserver, UserHandle.USER_ALL);
             }
         }
