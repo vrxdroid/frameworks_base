@@ -7207,6 +7207,12 @@ public class WindowManagerService extends IWindowManager.Stub
 
     @Override
     public void sendCustomAction(Intent intent) {
+        // Screenshots and split screen: only system UIDs and the status bar may trigger them
+        if (Binder.getCallingUid() != SYSTEM_UID
+                && !checkCallingPermission(android.Manifest.permission.STATUS_BAR_SERVICE,
+                        "sendCustomAction()")) {
+            throw new SecurityException("Requires STATUS_BAR_SERVICE permission");
+        }
         mPolicy.sendCustomAction(intent);
     }
 

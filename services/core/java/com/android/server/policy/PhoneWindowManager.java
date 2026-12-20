@@ -6872,6 +6872,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
                                 .build());
             } else if (VoltageUtils.INTENT_REGION_SCREENSHOT.equals(action)) {
                 takeScreenshot(TAKE_SCREENSHOT_SELECTED_REGION, SCREENSHOT_VENDOR_GESTURE);
+            } else if (KeyActions.INTENT_SPLIT_SCREEN.equals(action)) {
+                // Same as the keyboard split screen gesture: the focused app goes to the left/top
+                moveFocusedTaskToStageSplit(DEFAULT_DISPLAY, true /* leftOrTop */);
             }
         }
     }

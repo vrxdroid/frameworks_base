@@ -6,9 +6,12 @@
 package com.android.internal.util.voltage;
 
 import android.content.Context;
+import android.content.Intent;
+import android.os.RemoteException;
 import android.os.UserHandle;
 import android.provider.Settings;
 import android.view.KeyEvent;
+import android.view.WindowManagerGlobal;
 
 /**
  * LineageOS's key actions (as Remixer stores them, e.g. in
@@ -41,6 +44,9 @@ public final class KeyActions {
     private static final int POWER_MENU = 20;
     private static final int FORWARD = 21;
 
+    /** Custom window manager action that moves the focused app into split screen. */
+    public static final String INTENT_SPLIT_SCREEN = "action_handler_split_screen";
+
     private KeyActions() {}
 
     /** The edge long swipe action the user picked, VOLUME_PANEL by default like RR. */
@@ -57,7 +63,7 @@ public final class KeyActions {
 
     /** Whether {@link #perform} can run this action; if not, the gesture is a plain back. */
     public static boolean isSupported(int action) {
-        return action > NOTHING && action <= FORWARD && action != SPLIT_SCREEN;
+        return action > NOTHING && action <= FORWARD;
     }
 
     /** Runs the action. Returns false when it isn't supported, so the caller goes back. */
@@ -79,6 +85,7 @@ public final class KeyActions {
                     VoltageUtils.sendKeycode(context, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE);
             case SCREENSHOT -> VoltageUtils.takeScreenshot();
             case PARTIAL_SCREENSHOT -> VoltageUtils.takeRegionScreenshot();
+            case SPLIT_SCREEN -> splitScreen();
             case CYCLE_RINGER_MODE -> VoltageUtils.toggleRingerModes(context);
             case TORCH -> VoltageUtils.toggleCameraFlash();
             case VOLUME_PANEL -> VoltageUtils.toggleVolumePanel(context);
@@ -92,5 +99,14 @@ public final class KeyActions {
             }
         }
         return true;
+    }
+
+    private static void splitScreen() {
+        try {
+            WindowManagerGlobal.getWindowManagerService().sendCustomAction(
+                    new Intent(INTENT_SPLIT_SCREEN));
+        } catch (RemoteException e) {
+            // window manager died; nothing to do
+        }
     }
 }
