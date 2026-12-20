@@ -119,6 +119,9 @@ public class PhoneStatusBarPolicy
     private static final String TAG = "PhoneStatusBarPolicy";
     private static final boolean DEBUG = Log.isLoggable(TAG, Log.DEBUG);
 
+    private static final String BLUETOOTH_SHOW_BATTERY =
+            "system:" + Settings.System.BLUETOOTH_SHOW_BATTERY;
+
     private static final String NETWORK_TRAFFIC_LOCATION =
             "system:" + Settings.System.NETWORK_TRAFFIC_LOCATION;
     // RR's own traffic view (RrNetworkTraffic) is on when this is not 0
@@ -193,6 +196,8 @@ public class PhoneStatusBarPolicy
     private boolean mShowNetworkTraffic;
     private boolean mRrNetworkTraffic;
     private TunerService mTunerService;
+
+    private boolean mShowBluetoothBattery;
 
     private int mLastResumedActivityUid = -1;
 
@@ -314,6 +319,8 @@ public class PhoneStatusBarPolicy
         updateTTY();
 
         // bluetooth status
+        mShowBluetoothBattery = Settings.System.getIntForUser(mContext.getContentResolver(),
+            BLUETOOTH_SHOW_BATTERY, 1, UserHandle.USER_CURRENT) != 0;
         updateBluetooth();
 
         // Alarm clock
@@ -418,6 +425,7 @@ public class PhoneStatusBarPolicy
                 this::onConnectedDisplayAvailabilityChanged);
 
         mTunerService.addTunable(this, NETWORK_TRAFFIC_LOCATION, RR_NETWORK_TRAFFIC_MODE);
+        mTunerService.addTunable(this, BLUETOOTH_SHOW_BATTERY);
 
         mCommandQueue.addCallback(this);
     }
@@ -484,6 +492,11 @@ public class PhoneStatusBarPolicy
             case RR_NETWORK_TRAFFIC_MODE:
                 mRrNetworkTraffic = TunerService.parseInteger(newValue, 0) != 0;
                 updateNetworkTraffic();
+                break;
+            case BLUETOOTH_SHOW_BATTERY:
+                mShowBluetoothBattery =
+                        TunerService.parseIntegerSwitch(newValue, true);
+                updateBluetooth();
                 break;
             default:
                 break;
@@ -578,7 +591,7 @@ public class PhoneStatusBarPolicy
             if (mBluetooth.isBluetoothConnected()
                     && (mBluetooth.isBluetoothAudioActive()
                     || !mBluetooth.isBluetoothAudioProfileOnly())) {
-                int batteryLevel = mBluetooth.getBatteryLevel();
+                int batteryLevel = mShowBluetoothBattery ? mBluetooth.getBatteryLevel() : -1;
                 if (batteryLevel == 100) {
                     iconId = R.drawable.stat_sys_data_bluetooth_connected_battery_9;
                 } else if (batteryLevel >= 90) {

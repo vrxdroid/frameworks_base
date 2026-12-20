@@ -233,6 +233,9 @@ constructor(
         resources.getStringArray(com.android.internal.R.array.vendor_stoppable_fgs_system_apps)
     }
 
+    @GuardedBy("lock")
+    private val excludedApps: Array<String> = resources.getStringArray(R.array.excluded_apps)
+
     override fun init() {
         synchronized(lock) {
             if (initialized) {
@@ -668,7 +671,7 @@ constructor(
         ) {
             synchronized(lock) {
                 val userPackageKey = UserPackage(userId, packageName)
-                if (isForeground) {
+                if (isForeground && !excludedApps.contains(packageName)) {
                     runningTaskIdentifiers
                         .getOrPut(userPackageKey) { StartTimeAndIdentifiers(systemClock) }
                         .addFgsToken(token)
@@ -700,7 +703,7 @@ constructor(
                         UserHandle.getUserId(summary.callingUid),
                         summary.callingPackageName,
                     )
-                if (isRunning) {
+                if (isRunning && !excludedApps.contains(summary.callingPackageName)) {
                     runningTaskIdentifiers
                         .getOrPut(userPackageKey) { StartTimeAndIdentifiers(systemClock) }
                         .addJobSummary(summary)

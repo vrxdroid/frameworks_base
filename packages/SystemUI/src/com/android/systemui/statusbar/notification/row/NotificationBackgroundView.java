@@ -32,6 +32,7 @@ import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
 import android.graphics.drawable.RippleDrawable;
+import android.os.Looper;
 import android.util.AttributeSet;
 import android.view.View;
 import android.view.ViewParent;
@@ -605,6 +606,10 @@ public class NotificationBackgroundView extends View implements Dumpable,
         // (ActivatableNotificationView.usesBlurredBackground()). Rows may be inflated off the main
         // thread, where it's always off: nothing to do there.
         if (!enabled && mBackgroundBlurDrawable == null && mOnAttachStateChangeListener == null) {
+            return;
+        }
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            post(() -> setBlurBackgroundEnabled(enabled));
             return;
         }
         Assert.isMainThread();

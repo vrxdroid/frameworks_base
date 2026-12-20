@@ -129,6 +129,18 @@ fun BuildScope.MobileIconInteractorKairosAdapter(
                             "MobileIconInteractorKairosAdapter(subId=$subscriptionId).isForceHidden"
                         }
                 ),
+            isRoamingForceHidden =
+                isRoamingForceHidden.toStateFlow(
+                    nameTag {
+                        "MobileIconInteractorKairosAdapter(subId=$subscriptionId).isRoamingForceHidden"
+                    }
+                ),
+            shouldShowFourgIcon =
+                shouldShowFourgIcon.toStateFlow(
+                    nameTag {
+                        "MobileIconInteractorKairosAdapter(subId=$subscriptionId).shouldShowFourgIcon"
+                    }
+                ),
             isMobileHd =
                 isMobileHd.toStateFlow(
                     nameTag {
@@ -187,6 +199,8 @@ private class MobileIconInteractorKairosAdapter(
     override val isSingleCarrier: StateFlow<Boolean>,
     override val isRoaming: StateFlow<Boolean>,
     override val isForceHidden: StateFlow<Boolean>,
+    override val isRoamingForceHidden: StateFlow<Boolean>,
+    override val shouldShowFourgIcon: StateFlow<Boolean>,
     override val isMobileHd: StateFlow<Boolean>,
     override val isMobileHdForceHidden: StateFlow<Boolean>,
     override val isVoWifi: StateFlow<Boolean>,

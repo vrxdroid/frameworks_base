@@ -367,7 +367,7 @@ constructor(
         execution.assertIsMainThread()
 
         if (!isEnabled) {
-            throw RuntimeException("Cannot build view when not enabled")
+            return null
         }
         if (isLargeClock && clockRegistry.currentClockId == "DIGITAL_CLOCK_WEATHER") return null
 
@@ -388,7 +388,7 @@ constructor(
         execution.assertIsMainThread()
 
         if (!isEnabled) {
-            throw RuntimeException("Cannot build view when not enabled")
+            return null
         }
         if (isLargeClock && clockRegistry.currentClockId == "DIGITAL_CLOCK_WEATHER") return null
 
@@ -409,7 +409,7 @@ constructor(
         execution.assertIsMainThread()
 
         if (!isEnabled) {
-            throw RuntimeException("Cannot build view when not enabled")
+            return null
         }
 
         val view =

@@ -173,6 +173,8 @@ constructor(
             override val isSingleCarrier: State<Boolean> = latest(true) { isSingleCarrier }
             override val isRoaming: State<Boolean> = latest(false) { isRoaming }
             override val isForceHidden: State<Boolean> = latest(false) { isForceHidden }
+            override val isRoamingForceHidden: State<Boolean> = latest(false) { isRoamingForceHidden }
+            override val shouldShowFourgIcon: State<Boolean> = latest(false) { shouldShowFourgIcon }
             override val isMobileHd: State<Boolean> = latest(false) { isMobileHd }
             override val isMobileHdForceHidden: State<Boolean> =
                 latest(true) { isMobileHdForceHidden }

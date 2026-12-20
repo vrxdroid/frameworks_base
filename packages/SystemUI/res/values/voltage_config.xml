@@ -68,4 +68,7 @@
     <bool name="config_systemBarBurnInProtection">@*android:bool/config_enableBurnInProtection</bool>
     <!-- Interval between subsequent shifting of statusbar and navbar contents, in seconds -->
     <integer name="config_systemBarBurnInProtectionShiftInterval">60</integer>
+
+    <!-- Whether to disable Smart Pixels on UDFPS -->
+    <bool name="config_disableSmartPixelsOnUDFPS">false</bool>
 </resources>

@@ -19,8 +19,11 @@ package com.android.systemui.keyguard.ui.binder
 import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.annotation.SuppressLint
+import android.content.Context
 import android.graphics.Point
 import android.graphics.Rect
+import android.os.UserHandle
+import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.MotionEvent
@@ -90,6 +93,7 @@ object KeyguardRootViewBinder {
         viewModel: KeyguardRootViewModel,
         blueprintViewModel: KeyguardBlueprintViewModel,
         configuration: ConfigurationState,
+        context: Context,
         shadeInteractor: ShadeInteractor,
         smartspaceViewModel: KeyguardSmartspaceViewModel,
         deviceEntryHapticsInteractor: DeviceEntryHapticsInteractor?,
@@ -140,33 +144,39 @@ object KeyguardRootViewBinder {
                     if (deviceEntryHapticsInteractor != null && vibratorHelper != null) {
                         launch {
                             deviceEntryHapticsInteractor.playSuccessHapticOnDeviceEntry.collect {
+                                if (!isFpHapticEnabled(context, Settings.System.FP_SUCCESS_VIBRATE)) return@collect
+
                                 // Haptic Remix: the user's own unlock pattern, if any.
                                 val remix = RemixHaptics.effect(
                                     view.context, RemixHaptics.TARGET_FINGERPRINT, false)
                                 if (remix != null) {
                                     vibratorHelper.vibrate(remix)
-                                } else if (msdlFeedback()) {
-                                    msdlPlayer?.playToken(
-                                        MSDLToken.UNLOCK,
-                                        authInteractionProperties,
-                                    )
                                 } else {
-                                    vibratorHelper.performHapticFeedback(
-                                        view,
-                                        HapticFeedbackConstants.BIOMETRIC_CONFIRM,
-                                    )
+                                    val playedMsdl = msdlFeedback() && (msdlPlayer?.let {
+                                        it.playToken(MSDLToken.UNLOCK, authInteractionProperties)
+                                        true
+                                    } == true)
+
+                                    if (!playedMsdl) {
+                                        vibratorHelper.performHapticFeedback(
+                                            view,
+                                            HapticFeedbackConstants.BIOMETRIC_CONFIRM,
+                                        )
+                                    }
                                 }
                             }
                         }
 
                         launch {
                             deviceEntryHapticsInteractor.playErrorHaptic.collect {
-                                if (msdlFeedback()) {
-                                    msdlPlayer?.playToken(
-                                        MSDLToken.FAILURE,
-                                        authInteractionProperties,
-                                    )
-                                } else {
+                                if (!isFpHapticEnabled(context, Settings.System.FP_ERROR_VIBRATE)) return@collect
+
+                                val playedMsdl = msdlFeedback() && (msdlPlayer?.let {
+                                    it.playToken(MSDLToken.FAILURE, authInteractionProperties)
+                                    true
+                                } == true)
+
+                                if (!playedMsdl) {
                                     vibratorHelper.performHapticFeedback(
                                         view,
                                         HapticFeedbackConstants.BIOMETRIC_REJECT,
@@ -392,6 +402,27 @@ object KeyguardRootViewBinder {
                 override fun onChildViewAdded(parent: View, child: View) {
                     childViews.put(child.id, child)
                     onViewAdded(child.id, child)
+                    val movement = viewModel.currentMovement
+                    with(movement) {
+                        when (child.id) {
+                            burnInLayerId, aodPromotedNotificationId,
+                            aodNotificationIconContainerId, sliceViewId,
+                            weatherAreaId -> {
+                                child.translationY = translationY.toFloat()
+                                child.translationX = translationX.toFloat()
+                            }
+                            largeClockId -> {
+                                child.translationY = translationY.toFloat()
+                                if (scaleClockOnly) {
+                                    child.scaleX = scale
+                                    child.scaleY = scale
+                                }
+                            }
+                            largeClockDateId -> {
+                                child.translationY = translationY.toFloat()
+                            }
+                        }
+                    }
                 }
 
                 override fun onChildViewRemoved(parent: View, child: View) {
@@ -415,6 +446,11 @@ object KeyguardRootViewBinder {
             }
 
         return disposables
+    }
+
+    private fun isFpHapticEnabled(context: Context, key: String): Boolean {
+        return Settings.System.getIntForUser(
+            context.contentResolver, key, 1, UserHandle.USER_CURRENT) == 1
     }
 
     private class OnLayoutChange(

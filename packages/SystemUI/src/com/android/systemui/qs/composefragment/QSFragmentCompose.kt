@@ -412,6 +412,7 @@ constructor(
             }
         }
         val transitionToCookie = remember { mutableMapOf<TransitionState.Transition, Int>() }
+        val brightnessSettings = rememberQsBrightnessSettings()
         val sceneState =
             rememberMutableSceneTransitionLayoutState(
                 initialScene = remember { viewModel.expansionState.toIdleSceneKey() },
@@ -419,10 +420,10 @@ constructor(
                     transitions {
                         from(QuickQuickSettings, QuickSettings) {
                             quickQuickSettingsToQuickSettings(
-                                viewModel::animateTilesExpansion::get
-                            ) {
-                                customMotion
-                            }
+                                animateTilesExpansion = viewModel::animateTilesExpansion::get,
+                                customMotion = { customMotion },
+                                animateBrightnessSlider = { brightnessSettings.showSlider == 2 },
+                            )
                         }
                         to(SceneKeys.EditMode) {
                             spec = tween(durationMillis = EDIT_MODE_TIME_MILLIS)
