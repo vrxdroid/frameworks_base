@@ -749,11 +749,8 @@ public class ThemeOverlayController implements CoreStartable, Dumpable {
     private void createOverlays(int color) {
         // RR: Remixer presets store CONTENT; render them as tonal spot at the seed's chroma.
         if (mThemeStyle == ThemeStyle.CONTENT) {
-            // TODO(VoltageRx): RR's libs/systemui keeps the seed's chroma here
-            mDarkColorScheme = new ColorScheme(color, true /* isDark */, ThemeStyle.TONAL_SPOT,
-                    mContrast);
-            mLightColorScheme = new ColorScheme(color, false /* isDark */, ThemeStyle.TONAL_SPOT,
-                    mContrast);
+            mDarkColorScheme = new ColorScheme(color, true /* isDark */, mContrast, true);
+            mLightColorScheme = new ColorScheme(color, false /* isDark */, mContrast, true);
         } else {
             mDarkColorScheme = new ColorScheme(color, true /* isDark */, mThemeStyle, mContrast);
             mLightColorScheme = new ColorScheme(color, false /* isDark */, mThemeStyle, mContrast);
