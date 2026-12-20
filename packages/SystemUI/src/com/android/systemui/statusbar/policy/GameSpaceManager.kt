@@ -149,10 +149,13 @@ class GameSpaceManager @Inject constructor(
             }
         }
 
-        context.registerReceiver(receiver, screenFilter, Context.RECEIVER_NOT_EXPORTED)
+        // A failure here would surface as an uncaught exception in the collecting scope
+        val registered = runCatching {
+            context.registerReceiver(receiver, screenFilter, Context.RECEIVER_NOT_EXPORTED)
+        }.isSuccess
         keyguardStateController.addCallback(callback)
         awaitClose {
-            context.unregisterReceiver(receiver)
+            if (registered) runCatching { context.unregisterReceiver(receiver) }
             keyguardStateController.removeCallback(callback)
         }
     }

@@ -2004,9 +2004,11 @@ public class KeyguardIndicationController {
         public void run() {
             long now = SystemClock.uptimeMillis();
             long next = now + (1000 - now % 1000);
-            try {
-                mBatteryPropertiesRegistrar.scheduleUpdate();
-            } catch (RemoteException e) {
+            if (mBatteryPropertiesRegistrar != null) {
+                try {
+                    mBatteryPropertiesRegistrar.scheduleUpdate();
+                } catch (RemoteException e) {
+                }
             }
             if (mHandler != null) {
                 mHandler.postAtTime(mUpdateInfo, next);
